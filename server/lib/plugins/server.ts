@@ -456,7 +456,7 @@ async function deliver(d: Db, row: Row, deps: RunnerDeps): Promise<string[]> {
   return out.errors;
 }
 
-/** Deliver up to `limit` due events: each leased, retried with backoff when the failure may pass, given up after MAX_ATTEMPTS. */
+/** Deliver up to `limit` due events, those a person caused first: each leased, retried with backoff when the failure may pass, given up after MAX_ATTEMPTS. */
 export async function flushPluginRuns(d: Db, deps: RunnerDeps = {}, limit = FLUSH_EVENTS): Promise<{ ran: number; failed: number }> {
   if (!(await anyGithubToken(d))) return { ran: 0, failed: 0 };
   const lease = `${LEASE_MS} milliseconds`;
@@ -467,7 +467,7 @@ export async function flushPluginRuns(d: Db, deps: RunnerDeps = {}, limit = FLUS
     `select id from plugin_events
       where done_at is null and attempts < $1 and (next_attempt_at is null or next_attempt_at <= now())
         and (claimed_at is null or claimed_at < now() - $2::interval)
-      order by id limit $3`, [MAX_ATTEMPTS, lease, limit]);
+      order by by = $4, id limit $3`, [MAX_ATTEMPTS, lease, limit, PLUGIN_HANDLE]);
   let ran = 0;
   let failed = 0;
   for (const { id } of due) {

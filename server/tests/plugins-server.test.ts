@@ -13,7 +13,7 @@ import { listDocs } from "@/lib/docs";
 import { readLocal } from "@/lib/files";
 import { resetGitFactsCache, type Fetch } from "@/lib/gitfacts";
 import { flushPluginRuns, pluginTick, pluginUid } from "@/lib/plugins/server";
-import { queuePluginEvent } from "@/lib/plugins/queue";
+import { PLUGIN_HANDLE, queuePluginEvent } from "@/lib/plugins/queue";
 import { SHIPPED } from "@/lib/plugins/shipped";
 import { putProjectConnection } from "@/lib/plugins/store";
 import { commented } from "@/lib/jira/inbound";
@@ -422,6 +422,16 @@ describe("running plugins", () => {
     await w.one({ handle: "alice", unconditional: true }, { op: "set", entity: "item", uid: "I1", item_uid: "I1",
                                                            data: { "extra.branches": ["feat/x", "feat/y"] } });
     expect((await events()).map((e) => e.event)).toEqual([{ type: "refresh" }, { type: "push", branch: "feat/y" }]);
+  });
+
+  it("delivers an event a person caused ahead of the plugin's own backlog", async () => {
+    const gh = fakeGitHub({});
+    await onBranch("I1", ["feat/x"]);
+    await w.d.query("delete from plugin_events");
+    for (let i = 0; i < 3; i++) await queuePluginEvent(w.d, "p", "I1", "acme/web", { type: "refresh" }, PLUGIN_HANDLE);
+    await queuePluginEvent(w.d, "p", "I1", "acme/web", { type: "manual", instance: "default" }, "alice");
+    expect(await flushPluginRuns(w.d, { fetch: gh.impl, host: hostDeps }, 1)).toEqual({ ran: 1, failed: 0 });
+    expect((await events()).filter((e) => e.done_at).map((e) => e.by)).toEqual(["alice"]);
   });
 
   it("queues nothing without GITHUB_TOKEN", async () => {
