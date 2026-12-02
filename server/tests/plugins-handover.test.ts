@@ -11,7 +11,6 @@ import { PUT as pluginsPUT } from "@/app/api/projects/[key]/plugins/route";
 import { PUT as configPUT } from "@/app/api/projects/[key]/plugins/config/route";
 import { saveJiraSettings } from "@/lib/jira/settings";
 import { saveActionsAction } from "@/app/settings-actions";
-import { linkedProjects } from "@/lib/jira/sync";
 import { heldPlugins } from "@/lib/plugins/exclusive";
 import { projectConnections, putInstances, repoPlugins, setShipped, storedGrants, storedInstances } from "@/lib/plugins/store";
 import { itemButtons } from "@/lib/plugin-views";
@@ -233,7 +232,6 @@ describe("the bridge's polling and jira-issue", () => {
     await w.d.query("update projects set jira_synced_at = null");
     expect((await on()).status).toBe(200);
     expect((await outbound()).jira_poll).toBe(false);
-    expect(await linkedProjects(w.d)).toEqual([]);
   });
 
   it("moves here with the request grant, out of test mode, and back", async () => {
@@ -242,7 +240,7 @@ describe("the bridge's polling and jira-issue", () => {
     await w.d.query(`insert into plugin_instances (project, repo, plugin, id, def, updated_by)
                      values ('p', 'acme/web', 'jira-issue', 'default', '{"id":"default","name":"Jira issues","dry_run":true}', 'alice')`);
     const here = await plan("jira-polling", "here");
-    expect(here.lines[0]).toBe("jira-issue shows the status, comments and images of the 1 linked ticket in acme/api and acme/web; the Jira bridge stops polling this project.");
+    expect(here.lines[0]).toBe("jira-issue shows the comments and images of the 1 linked ticket in acme/api and acme/web; the Jira bridge keeps only their statuses current.");
     expect((await move("jira-polling", "here", here.base)).status).toBe(200);
     expect((await outbound()).jira_poll).toBe(false);
     expect((await storedInstances(w.d, "p", "acme/web"))["jira-issue"]).toEqual([{ id: "default", name: "Jira issues", settings: {} }]);
