@@ -1,7 +1,7 @@
 ---
 name: todo
-version: 0.18.0
-description: Use when reading, updating, or tracking work in a project's structured .TODO/ store — pull a specific item, triage it (write its request, fill its type, priority, app, section, repo and branch, plan its phased tasks), change its status through the lifecycle (todo → in-triage → in-progress → review → done, or the team lifecycle through QA and deploy), and attach what you produce (PR, preview and documentation links, notes, questions, deployment checks, dev-log entries). Use whenever you start, plan, or finish a tracked task so the store stays the source of truth.
+version: 0.19.0
+description: Use when reading, updating, or tracking work in a project's structured .TODO/ store — pull a specific item, triage it (write its request, fill its type, priority, app, section, repo and branch, plan its phased tasks), change its status through the lifecycle (todo → in-triage → in-progress → review → done, or the team lifecycle through QA and deploy), and attach what you produce (the documents you write as docs, PR and preview links, notes, questions, deployment checks, dev-log entries). Use whenever you start, plan, or finish a tracked task so the store stays the source of truth.
 ---
 
 # TODO
@@ -62,9 +62,8 @@ even on an item you filed yourself.
    several branches: `todo branch add <q> <name>` adds one, `todo branch rm`
    drops one, and `todo set <q> branch <name>` replaces the list.
 4. **Plan as phased tasks:** `todo task add <q> "<title>" --phase N`, and name
-   each phase with `todo phase <q> N "<title>"`. A written plan or design doc
-   goes in the item's docs (see step 4 below), or is a link when it lives
-   elsewhere: `todo url <q> <url> --type documentation` (or `design`).
+   each phase with `todo phase <q> N "<title>"`. A plan or design doc you
+   write goes in the item's docs: `todo doc add <q> <file>` (see step 4).
 5. **Connect it:** `todo relate <q> <other>` for associated items;
    `todo jira link <q> KEY…` for the Jira tickets it covers.
 6. **Ask instead of guessing.** When intent is unclear, `todo ask <q> "<text>"`;
@@ -102,14 +101,18 @@ Versions past `requested` are frozen and can't be edited. A version shown
   repo's plugins attach (a preview deploy, db-request entries). Don't add those
   by hand; `todo plugins <q>` shows what each plugin attached, skipped or
   failed, and `todo refresh <q>` runs them now.
-- **Attach every other link the moment it exists:** `todo url <q> <url> --type T`
-  with `documentation`, `design`, `qa-handoff`, `external-ticket`, `bug-ticket`,
-  or `pr`/`preview` for one no plugin found. `--label L` names a link.
-- **Keep the documents you write in the item's docs**, not in gitignored
-  scratch files: `todo doc add <q> <file>` copies one in (a same-named doc is
+- **A document you write is a doc, never a link.** Plans, designs, briefs,
+  reports: `todo doc add <q> <file>` copies one in (a same-named doc is
   replaced), `todo doc path <q> <name>` prints its path for editing in place,
   and `todo docs <q>` lists them. They sync with the item and render on its
-  page (Markdown, HTML, JSON and code).
+  page (Markdown, HTML, JSON and code), so everyone sees them. A link to a
+  file on this machine (a path, `file://`, a file-viewer URL) reaches nobody
+  else; `todo url` stores one as a doc anyway.
+- **Attach a link the moment it exists, for what lives elsewhere:**
+  `todo url <q> <url> --type T` with `documentation` or `design` for a page in
+  another system (Confluence, Figma, a Google Doc), `qa-handoff`,
+  `external-ticket`, `bug-ticket`, or `pr`/`preview` for one no plugin found.
+  `--label L` names a link.
 - Move tasks as you go (`todo task start|done <q> <id>`), add tasks you
   discover, and keep them phased.
 - `todo log` the trail — what you tried, what broke; `todo note` the context —
@@ -119,8 +122,8 @@ Versions past `requested` are frozen and can't be edited. A version shown
 
 ### 5. Finish
 
-Run `todo get <q>` and fill whatever is still empty — request, fields, PR and
-doc links, task statuses — then `todo review <q>` (see the lifecycle for when
+Run `todo get <q>` and fill whatever is still empty — request, fields, docs,
+PR links, task statuses — then `todo review <q>` (see the lifecycle for when
 `done` is right instead). On a synced store, `start` and `review` print
 `warning: … has no app, section…` for empty fields: fix them before moving on.
 
@@ -308,7 +311,7 @@ todo ask    <query> <text...> [--re ID]  # raise a clarification question (stays
 todo answer <query> <id> <text>  # answer one
 todo updates <query> [--ack]     # notes, answers, log entries you haven't acknowledged
 todo ack <query> n<id>|l<id>...  # acknowledge notes/questions (n) or log entries (l)
-todo url    <query> <url> [--type T] [--label L]   # T: pr preview documentation design qa-handoff
+todo url    <query> <url> [--type T] [--label L]   # a link to elsewhere; a local file becomes a doc. T: pr preview documentation design qa-handoff
                                                  #    external-ticket bug-ticket wt-file other
 todo assign <query> [--dev H] [--qa H]   # people ("none" clears)
 todo history <query>             # status transitions: who, when, via
@@ -425,7 +428,7 @@ todo set skill-todo repo aahl-byte/todo
 todo set skill-todo branch skill-workflow
 todo task add skill-todo "Restructure the skill around the work" --phase 1
 todo phase skill-todo 1 "Skill text"
-todo url skill-todo https://github.com/aahl-byte/todo/blob/skill-workflow/docs/plans/foo.md --type documentation
+todo doc add skill-todo docs/plans/foo.md    # the plan you wrote
 todo start skill-todo                     # I'm building it — the request is now triaged
 todo log skill-todo "ruamel re-folds long scalars — rstrip per line"
 # …work…

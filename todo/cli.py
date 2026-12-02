@@ -291,11 +291,35 @@ def cmd_comment(root: Path, args) -> None:
 
 
 def cmd_url(root: Path, args) -> None:
+    local = _local_file(args.url)
+    if local is not None:
+        if not local.is_file():
+            die(f"{local} is not a file here. A link must reach people on other machines;"
+                f" put a document you wrote in the item's docs with `todo doc add`.", 2)
+        args.file, args.name = str(local), None
+        cmd_doc_add(root, args)
+        return
     it = store.resolve_item(root, args.query)
     label = (args.label or "").strip()
     new_id = store.add_note(root, it["id"], label or args.url, now(), kind="link",
                             extra={"url": args.url, "label": label or None, "type": args.type})
     print(f'{it["id"]}: added {args.type} link [{new_id}]')
+
+
+def _local_file(url: str) -> Path | None:
+    """The file on this machine a URL points at: a bare path, a file:// URL, or a
+    file-viewer URL (…/file?path=…) whose file exists here."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "file":
+        return Path(urllib.parse.unquote(parts.path))
+    if not parts.scheme:
+        path = Path(url).expanduser()
+        return path if path.is_file() else None
+    if parts.path.endswith("/file"):
+        viewed = urllib.parse.parse_qs(parts.query).get("path", [""])[0]
+        if viewed.startswith("/") and Path(viewed).is_file():
+            return Path(viewed)
+    return None
 
 
 def cmd_request(root: Path, args) -> None:
@@ -1953,7 +1977,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--re", type=int, metavar="ID", help="reply in the thread of question [ID]")
     p.set_defaults(func=cmd_comment)
 
-    p = sub.add_parser("url", parents=[common], help="attach a link (PR, preview, QA handoff)")
+    p = sub.add_parser("url", parents=[common], help="attach a link (PR, preview, QA handoff); a local file becomes a doc")
     p.add_argument("query", help="id or part of a title")
     p.add_argument("url", help="the URL")
     p.add_argument("--type", choices=store.LINK_TYPES, default="other", help="link type")
