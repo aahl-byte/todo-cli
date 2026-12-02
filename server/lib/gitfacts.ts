@@ -78,12 +78,15 @@ const cache = new Map<string, unknown>();
 const inflight = new Map<string, Promise<void>>();
 const signatures = new Map<string, string>();
 const trackedTips = new Map<string, Record<string, string | undefined>>();
+/** Each repo's recently updated PRs as the last compute saw them, `number@updated_at`. */
+const seenPrs = new Map<string, Set<string>>();
 
 export function resetGitFactsCache(): void {
   cache.clear();
   inflight.clear();
   signatures.clear();
   trackedTips.clear();
+  seenPrs.clear();
   branchLists.clear();
 }
 
@@ -182,6 +185,11 @@ class GitHubRepo {
     for (const r of rows as any[]) out.set(r.head?.ref, [...(out.get(r.head?.ref) ?? []), prFact(r)]);
     return out;
   }
+  /** The PRs updated most recently, newest first, each with its head branch and a stamp that changes whenever the PR does. */
+  async recentPrs(): Promise<{ head: string; stamp: string }[]> {
+    const rows = (await orNull(get(`${this.base}/pulls?state=all&sort=updated&direction=desc&per_page=${PAGE}`, this.f, this.token))) ?? [];
+    return (rows as any[]).filter((r) => r.head?.ref).map((r) => ({ head: String(r.head.ref), stamp: `${r.number}@${r.updated_at}` }));
+  }
   /** (current PR, every merged PR plus the open one): the current one is the open PR, else the newest. */
   async prs(branch: string): Promise<[PrFact | null, PrFact[]]> {
     const rows = await get(`${this.base}/pulls?head=${encodeURIComponent(`${this.owner}:${branch}`)}&state=all&per_page=${PAGE}`, this.f, this.token);
@@ -226,12 +234,13 @@ class GitHubRepo {
 interface ItemRow { uid: string; id: string; status: string; extra: Row | null }
 type Facts = Required<Pick<GitFacts, "repo" | "branches" | "needs" | "needed_by" | "shares" | "overlaps">> & GitFacts;
 /** `fixed`: tracked and default branches, never item-owned. `closed`: PRs recently closed into the tracked
- * branches in `covered`, which moved; an open PR with another base is refetched when `refetchOpen`. */
+ * branches in `covered`, which moved; an open PR with another base is refetched when `refetchOpen`. `prsChanged`: head
+ * branches whose PRs GitHub updated since the last compute, which are refetched. */
 interface Ctx {
   gh: GitHubRepo; tips: Record<string, string>; def: string; track: string[]; fixed: Set<string>;
   /** The project's own GitHub token, which reads a PR a dependency names in another repo; `token` is null while it doesn't decrypt. */
   own: { given: boolean; token: string | null };
-  closed: Map<string, PrFact[]>; covered: Set<string>; refetchOpen?: boolean;
+  closed: Map<string, PrFact[]>; covered: Set<string>; refetchOpen?: boolean; prsChanged: Set<string>;
 }
 type Key = string;
 const keyOf = (uid: string, branch: string): Key => `${uid}\x1f${branch}`;
@@ -245,7 +254,7 @@ async function branchFacts(c: Ctx, it: ItemRow, old: GitFacts): Promise<BranchFa
     const head = live ?? o?.head;
     let pr = o?.pr, prs = o?.prs ?? [], prHead = o?.pr_head;
     const open = !!pr && OPEN_PR.includes(pr.state);
-    if (head && (prHead !== head || (c.refetchOpen && open && !c.covered.has(pr!.base ?? "")))) {
+    if (head && (prHead !== head || c.prsChanged.has(name) || (c.refetchOpen && open && !c.covered.has(pr!.base ?? "")))) {
       const [cur, all] = await c.gh.prs(name);
       pr = cur ?? undefined;
       prs = all;
@@ -747,9 +756,9 @@ export async function computeProject(d: Db, project: string, fetchImpl: Fetch = 
     const gh = new GitHubRepo(owner, name, fetchImpl, auth.token);
     let facts: Map<string, Facts>;
     try {
-      const [def, tips] = await Promise.all([gh.defaultBranch(), gh.tips()]);
+      const [def, tips, recent] = await Promise.all([gh.defaultBranch(), gh.tips(), gh.recentPrs()]);
       const track = await deployBranches(d, project, key);
-      const sig = signature(items, notes, stored, tips, def, track);
+      const sig = signature(items, notes, stored, tips, def, track, recent.map((r) => r.stamp));
       if (signatures.get(`${project}\x1f${key}`) === sig) continue;
       const last = trackedTips.get(`${project}\x1f${key}`);
       const moved = track.filter((t) => tips[t] && (!last || last[t] !== tips[t]));
@@ -761,10 +770,13 @@ export async function computeProject(d: Db, project: string, fetchImpl: Fetch = 
         if (repoKey(it.extra?.repo) !== key || (it.status !== "cancelled" && !it.extra?.archived)) continue;
         for (const b of itemBranches(it.extra)) if (!fixed.has(b)) others.set(b, it);
       }
-      facts = await computeRepo({ gh, tips, def, track, fixed, closed, covered: new Set(moved), refetchOpen: moved.length > 0, own },
+      const seen = seenPrs.get(`${project}\x1f${key}`);
+      const prsChanged = new Set(recent.filter((r) => !seen?.has(r.stamp)).map((r) => r.head));
+      facts = await computeRepo({ gh, tips, def, track, fixed, closed, covered: new Set(moved), refetchOpen: moved.length > 0, prsChanged, own },
                                 items, all, stored, notes, others, fetchImpl);
       signatures.set(`${project}\x1f${key}`, sig);
       trackedTips.set(`${project}\x1f${key}`, Object.fromEntries(track.map((t) => [t, tips[t]])));
+      seenPrs.set(`${project}\x1f${key}`, new Set(recent.map((r) => r.stamp)));
     } catch (e) {
       const why = `GitHub: ${e instanceof Error ? e.message : String(e)}`;
       for (const it of items) if (stored.has(it.uid)) await saveFacts(d, project, it.uid, failed(stored.get(it.uid)!, why), "server");
@@ -783,8 +795,10 @@ export async function computeProject(d: Db, project: string, fetchImpl: Fetch = 
   }
 }
 
-/** What a compute depends on: the tips of the branches that matter, the items' statuses and branches, and their dependency notes. */
-function signature(items: ItemRow[], notes: Row[], stored: Map<string, GitFacts>, tips: Record<string, string>, def: string, track: string[]): string {
+/** What a compute depends on: the tips of the branches that matter, the repo's recently updated PRs, the items' statuses and
+ * branches, and their dependency notes. */
+function signature(items: ItemRow[], notes: Row[], stored: Map<string, GitFacts>, tips: Record<string, string>, def: string, track: string[],
+                   prs: string[]): string {
   const names = new Set<string>([def, ...track]);
   for (const it of items) {
     for (const b of itemBranches(it.extra)) names.add(b);
@@ -794,7 +808,7 @@ function signature(items: ItemRow[], notes: Row[], stored: Map<string, GitFacts>
     }
   }
   return JSON.stringify({
-    def, tips: [...names].sort().map((n) => [n, tips[n] ?? null]),
+    def, tips: [...names].sort().map((n) => [n, tips[n] ?? null]), prs,
     items: items.map((it) => [it.uid, it.status, itemBranches(it.extra), stored.has(it.uid)]),
     notes: notes.filter((n) => items.some((it) => it.uid === n.item_uid)).map((n) => [n.uid, n.item_uid, n.meta?.needs, n.meta?.in]),
   });

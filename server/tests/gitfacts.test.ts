@@ -68,6 +68,9 @@ function fakeGitHub(spec: Spec) {
         .filter((p: any) => p.state === "closed" && p.base?.ref === base)
         .map((p: any) => ({ draft: false, html_url: "u", ...p, head: { ...p.head, ref } }))));
     }
+    if (path === "/repos/acme/web/pulls?state=all&sort=updated&direction=desc&per_page=100") {
+      return Response.json(Object.entries(spec.prs ?? {}).flatMap(([ref, rows]) => rows.map((p: any) => ({ updated_at: "t", ...p, head: { ...p.head, ref } }))));
+    }
     const pulls = path.match(/\/pulls\?head=acme%3A([^&]+)&/);
     if (pulls) return Response.json((spec.prs?.[decodeURIComponent(pulls[1])] ?? []).map((p) => ({ draft: false, html_url: "u", ...p })));
     const cmp = path.match(/\/compare\/(\w+)\.\.\.(\w+)(\?.*)?$/);
@@ -89,6 +92,7 @@ function fakeGitHub(spec: Spec) {
 }
 
 const TRACK = "track: [staging, main]\n";
+const RECENT = "/repos/acme/web/pulls?state=all&sort=updated&direction=desc&per_page=100";
 const u = (tip: string, head: string, commits: string[], files: string[] = []) => ({ [`${n(tip)}...${n(head)}`]: { commits, files } });
 const merged = (number: number, head: string, merge: string) => ({ number, state: "closed", merged_at: "t", head: { sha: head }, merge_commit_sha: merge, base: { ref: "staging" } });
 const open = (number: number, head: string, base = "staging") => ({ number, state: "open", merged_at: null, head: { sha: head }, base: { ref: base } });
@@ -251,13 +255,46 @@ describe("computeProject", () => {
     await computeProject(w.d, "p", fakeGitHub(stackedSpec()).impl);
     const bot = fakeGitHub(stackedSpec({ tips: { main: M, staging: S, "feat/a": A, "feat/b": B, bot: C } }));
     await computeProject(w.d, "p", bot.impl);
-    expect(bot.calls.filter((c) => !c.startsWith("/repos/acme/web/branches?") && c !== "/repos/acme/web")).toEqual([]);
+    expect(bot.calls.filter((c) => !c.startsWith("/repos/acme/web/branches?") && c !== "/repos/acme/web" && c !== RECENT)).toEqual([]);
     const moved = fakeGitHub({ tips: { main: M, staging: Q, "feat/a": A, "feat/b": B }, track: TRACK,
                                u: { ...u(Q, A, [A]), ...u(Q, B, [A, B]) } });
     await computeProject(w.d, "p", moved.impl);
-    expect(moved.calls.filter((c) => c.includes("/pulls?"))).toEqual([
+    expect(moved.calls.filter((c) => c.includes("/pulls?") && c !== RECENT)).toEqual([
       "/repos/acme/web/pulls?state=closed&base=staging&sort=updated&direction=desc&per_page=100"]);
     expect(moved.calls.some((c) => c.includes(`/compare/${Q}...`))).toBe(true);
+  });
+});
+
+describe("PR changes without a push", () => {
+  const pr = (extra: Record<string, unknown>) => ({ "feat/a": [{ ...open(7, A), ...extra }] });
+  const prOf = async () => (await facts("A")).branches?.[0]?.pr?.state;
+
+  it("follows a draft PR marked ready, and a PR closed unmerged", async () => {
+    await items(["A", ["feat/a"]]);
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: pr({ draft: true, updated_at: "1" }) })).impl);
+    expect(await prOf()).toBe("draft");
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: pr({ updated_at: "2" }) })).impl);
+    expect(await prOf()).toBe("open");
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: pr({ state: "closed", updated_at: "3" }) })).impl);
+    expect(await prOf()).toBe("closed");
+  });
+
+  it("refetches only the branches whose PRs changed", async () => {
+    await items(["A", ["feat/a"]], ["B", ["feat/b"]]);
+    const prs = (b: string) => ({ "feat/a": [open(7, A)], "feat/b": [{ ...open(8, B), updated_at: b }] });
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: prs("1") })).impl);
+    const gh = fakeGitHub(stackedSpec({ prs: prs("2") }));
+    await computeProject(w.d, "p", gh.impl);
+    expect(gh.calls.filter((c) => c.includes("/pulls?head="))).toEqual(["/repos/acme/web/pulls?head=acme%3Afeat%2Fb&state=all&per_page=100"]);
+  });
+
+  it("refetches the PRs of stored facts on its first compute", async () => {
+    await items(["A", ["feat/a"]]);
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: pr({ draft: true }) })).impl);
+    await w.d.query("update git_facts set data = jsonb_set(data, '{branches,0,pr,state}', '\"draft\"')");
+    resetGitFactsCache();
+    await computeProject(w.d, "p", fakeGitHub(stackedSpec({ prs: pr({}) })).impl);
+    expect(await prOf()).toBe("open");
   });
 });
 
