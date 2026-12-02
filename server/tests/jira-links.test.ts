@@ -273,6 +273,19 @@ describe("jira links mode", () => {
     expect(await status("A")).toBe("in-triage");
   });
 
+  it("keeps only the linked issues' statuses current where jira-issue mirrors the project's tickets", async () => {
+    const jira = fakeJira();
+    await w.apply("alice", item("A", { status: "requested", extra: { jira: ["CNS-1"] } }));
+    await w.d.query("update projects set jira_poll = false, jira_synced_at = null where key = 'p'");
+    jira.issues["CNS-1"].fields.status = { name: "Done" };
+    expect(await sync(jira.impl)).toEqual({ comments: 0, users: 0, files: 0, backfilled: 0 });
+    expect(jira.calls.map((c) => c.body?.fields)).toEqual([["status"]]);
+    expect((await itemView(w.d, "p", "a"))!.item.jira).toEqual([{ key: "CNS-1", status: "Done" }]);
+    expect(await requests("A")).toEqual([]);
+    expect((await w.d.query("select jira_synced_at from projects where key = 'p'"))[0].jira_synced_at).toBeNull();
+    expect(await linkedProjects(w.d)).toContain("p");
+  });
+
   it("leaves backfill to jira-issue where it mirrors the project's tickets", async () => {
     await w.d.query("update projects set jira_poll = false where key = 'p'");
     await w.apply("alice", item("A", { status: "requested", extra: { jira: ["CNS-1"] } }));

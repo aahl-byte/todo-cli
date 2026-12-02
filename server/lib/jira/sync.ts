@@ -1,10 +1,11 @@
 // Polling half of the Jira bridge. One pass mirrors the issues items link
 // through their `jira` field (links.ts); every op id derives from Jira ids, so a
-// repeated pass is a no-op.
+// repeated pass is a no-op. Where jira-issue mirrors a project's tickets, a pass
+// keeps only their statuses current.
 import type { Db } from "../db";
 import { JiraClient, type Fetch } from "./client";
 import { jiraConfig, jiraReadOnly } from "./config";
-import { backfillItem, syncLinked } from "./links";
+import { backfillItem, syncLinked, syncLinkedStatuses } from "./links";
 import { ensureUser } from "./people";
 
 type Person = { accountId?: string; displayName?: string } | null | undefined;
@@ -44,8 +45,11 @@ export async function syncJira(db: Db, projectKey: string, opts: { createUsers?:
   if (!cfg) throw new Error("Jira is not configured: set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN.");
   const [p] = await db.query("select jira_synced_at, jira_poll from projects where key = $1", [projectKey]);
   if (!p) throw new Error(`No project ${projectKey}.`);
-  if (p.jira_poll === false) return { comments: 0, users: 0, files: 0, backfilled: 0 };
   const jira = new JiraClient(cfg, opts.fetchImpl);
+  if (p.jira_poll === false) {
+    await syncLinkedStatuses(db, jira, projectKey, (jql) => search(jira, jql, ["status"]));
+    return { comments: 0, users: 0, files: 0, backfilled: 0 };
+  }
   const startedAt = new Date();
   const since = p.jira_synced_at ? new Date(p.jira_synced_at) : null;
   const out: SyncResult = { comments: 0, users: 0, files: 0, backfilled: 0 };
@@ -74,7 +78,7 @@ export async function backfillLinked(db: Db, projectKey: string, itemUid: string
   return { backfilled: await backfillItem(db, jira, projectKey, itemUid, FIELDS, (jql) => search(jira, jql, FIELDS)) };
 }
 
-/** Every project the bridge polls, for a poll that covers them all: those whose linked tickets jira-issue mirrors are left out. */
+/** Every project, for a poll that covers them all. */
 export async function linkedProjects(db: Db): Promise<string[]> {
-  return (await db.query("select key from projects where jira_poll order by key")).map((r) => r.key);
+  return (await db.query("select key from projects order by key")).map((r) => r.key);
 }

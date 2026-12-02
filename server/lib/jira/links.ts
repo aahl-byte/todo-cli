@@ -1,7 +1,7 @@
 // The poller's pass over issues that items link through their `jira` field.
 // A newly linked issue is appended once to its item's request, as a block of
-// its own; every linked issue's comments mirror onto each item linking it. The
-// item's status never follows Jira here.
+// its own; every linked issue's comments mirror onto each item linking it, and
+// its Jira status onto the link. The item's status never follows Jira here.
 import type { Db } from "../db";
 import { applyOps, type Actor, type Op } from "../apply";
 import { ulid } from "../ulid";
@@ -52,21 +52,13 @@ export async function syncLinked(db: Db, jira: JiraClient, project: string, opts
   meet: (p: Person) => Promise<void>;
 }): Promise<LinkedResult> {
   const out: LinkedResult = { backfilled: 0, comments: 0, files: 0 };
-  const links = await db.query(
-    "select * from jira_links where project = $1 and source = 'field' order by linked_at, jira_key", [project]);
+  const links = await fieldLinks(db, project);
   if (!links.length) return out;
-  const issues = await linkedIssues(jira, [...new Set(links.map((l) => String(l.jira_key)))], opts.fields, opts.search);
+  const issues = await linkedIssues(jira, keysOf(links), opts.fields, opts.search);
+  await storeStatuses(db, project, links, issues);
   for (const issue of issues) {
     const f = issue.fields ?? {};
     const mine = links.filter((l) => l.jira_key === issue.key);
-    const status = f.status?.name ? String(f.status.name) : null;
-    for (const l of mine) {
-      if (l.jira_status !== status) {
-        await db.query("update jira_links set jira_status = $4 where project = $1 and item_uid = $2 and jira_key = $3",
-          [project, l.item_uid, l.jira_key, status]);
-        l.jira_status = status;
-      }
-    }
     const fresh = mine.filter((l) => !l.backfilled_at);
     // Jira bumps `updated` on every edit and comment, so an issue untouched
     // since the last pass has nothing new for links already backfilled.
@@ -84,8 +76,30 @@ export async function syncLinked(db: Db, jira: JiraClient, project: string, opts
       }
     }
   }
-  await recordStatuses(db, project, links);
   return out;
+}
+
+/** Only the linked issues' statuses, for a project whose tickets jira-issue mirrors. */
+export async function syncLinkedStatuses(db: Db, jira: JiraClient, project: string, search: (jql: string) => Promise<any[]>): Promise<void> {
+  const links = await fieldLinks(db, project);
+  if (links.length) await storeStatuses(db, project, links, await linkedIssues(jira, keysOf(links), ["status"], search));
+}
+
+const fieldLinks = (db: Db, project: string) =>
+  db.query("select * from jira_links where project = $1 and source = 'field' order by linked_at, jira_key", [project]);
+const keysOf = (links: any[]) => [...new Set(links.map((l) => String(l.jira_key)))];
+
+/** Each link's `jira_status` from its issue, then each item's copy of them. */
+async function storeStatuses(db: Db, project: string, links: any[], issues: any[]): Promise<void> {
+  for (const issue of issues) {
+    const status = issue.fields?.status?.name ? String(issue.fields.status.name) : null;
+    for (const l of links.filter((l) => l.jira_key === issue.key && l.jira_status !== status)) {
+      await db.query("update jira_links set jira_status = $4 where project = $1 and item_uid = $2 and jira_key = $3",
+        [project, l.item_uid, l.jira_key, status]);
+      l.jira_status = status;
+    }
+  }
+  await recordStatuses(db, project, links);
 }
 
 /** Append one item's issues that no pass has backfilled yet to its request;

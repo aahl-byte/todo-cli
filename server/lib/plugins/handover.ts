@@ -148,7 +148,7 @@ async function pollingHere(d: Pick<Db, "query">, project: string, repo: string):
     if (unready) blockers.push(unready);
   }
   const lines = [
-    `jira-issue shows the status, comments and images of the ${plural(linked.n, "linked ticket")} in ${listed(repos)}; the Jira bridge stops polling this project.`,
+    `jira-issue shows the comments and images of the ${plural(linked.n, "linked ticket")} in ${listed(repos)}; the Jira bridge keeps only their statuses current.`,
     "It adds a newly linked ticket's summary and description to the item's request, as the bridge did.",
     "Comments the bridge already brought in stay, and don't come in again.",
     ...reach(notes, "their tickets stop coming in"),
