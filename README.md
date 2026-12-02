@@ -199,6 +199,7 @@ todo list --mine                          # where I'm developer or QA
 todo login <url> | whoami | sync | inbox   # team server
 todo link --remote <url> [--project KEY]  # sync this store with a team server
 todo archive                     # archive done and cancelled items (synced; clears Shipped)
+todo move <query> --to <key|path>  # move an item, whole, to another store and its server project
 todo migrate [-g]                # rewrite files the fast YAML loader rejects
 todo link   [--name <key>]       # move todos to the global store (~/.todo), via a symlink
 todo unlink                      # move the global store back into ./.TODO

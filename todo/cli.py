@@ -35,6 +35,7 @@ from . import actions as actions_mod
 from . import identity
 from . import init as init_mod
 from . import link as link_mod
+from . import move as move_mod
 from . import checkout, docs, filecache, gitfacts, migrate, plugin_config, remote, render, store, sync
 from . import connections as connections_mod
 from . import plugins as plugins_mod
@@ -1074,6 +1075,30 @@ def cmd_archive(root: Path, args) -> None:
         except ValueError:
             shown = path
         print(f"Archived {count} item(s) → {shown}")
+
+
+def cmd_move(root: Path, args) -> None:
+    _require_root(root)
+    dst_root = _move_target(args.to)
+    uid = store.resolve_item(root, args.query).get("uid")
+    with sync.locked(dst_root, [uid] if uid else []):
+        dst = move_mod.move_item(root, args.query, dst_root)
+    print(f"moved {dst.name} → {dst_root}")
+    if sync.enabled(dst_root):
+        sync.mark_changed(dst_root, dst.name)
+        sync.flag_changes(dst_root)
+        sync.rounds(dst_root, lambda: sync.quiet_round(dst_root), wait=True)
+
+
+def _move_target(to: str) -> Path:
+    """A global project's store by key, or a store at a path."""
+    by_key = link_mod.global_root() / to / store.ROOT_NAME
+    if by_key.is_dir():
+        return by_key.resolve()
+    root = _resolve_root(to)
+    if not root.is_dir():
+        die(f'No project "{to}" in {link_mod.global_root()}, and no {store.ROOT_NAME} at {to}.', 2)
+    return root
 
 
 def _repo_dir(args) -> Path:
@@ -2319,6 +2344,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("archive", parents=[common], help="archive done and cancelled items")
     p.set_defaults(func=cmd_archive)
+
+    p = sub.add_parser("move", parents=[common],
+                       help="move an item, with its tasks, notes, logs, docs and history, to another store")
+    p.add_argument("query", help="the item's id or part of its title")
+    p.add_argument("--to", required=True, metavar="PROJECT",
+                   help="a global project key (see `todo projects`) or the path to a store")
+    p.set_defaults(func=cmd_move)
 
     p = sub.add_parser("link", parents=[common],
                        help="store this project's todos in the global store (~/.todo), via a symlink")
