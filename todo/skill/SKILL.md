@@ -1,6 +1,6 @@
 ---
 name: todo
-version: 0.19.0
+version: 0.20.0
 description: Use when reading, updating, or tracking work in a project's structured .TODO/ store — pull a specific item, triage it (write its request, fill its type, priority, app, section, repo and branch, plan its phased tasks), change its status through the lifecycle (todo → in-triage → in-progress → review → done, or the team lifecycle through QA and deploy), and attach what you produce (the documents you write as docs, PR and preview links, notes, questions, deployment checks, dev-log entries). Use whenever you start, plan, or finish a tracked task so the store stays the source of truth.
 ---
 
@@ -202,6 +202,8 @@ lifecycle and some note kinds. Every command syncs on its own; you never call
   request was frozen, that append is a new version and **the item goes back to `requested`** for triage
   (Working an item, step 3).
   Jira's status never moves the item; `todo get` shows it next to each key.
+  After moving a ticket in Jira yourself, `todo jira refresh <q>` updates that
+  status now instead of at the next poll.
 - **Prepare a `qa-approved` item's deploy, then `todo stage` it.** Make sure
   its PRs are merged to staging and every migration and env var is a
   deployment check; `stage` moves it to `ready-to-deploy`.
@@ -347,6 +349,7 @@ todo connection list|add|auth|test ...   # endpoints plugins call, and this host
 todo phase <query> <N> ["<title>"]       # name a phase; no title clears it
 todo relate|unrelate <query> <other>     # related work, shown on both items
 todo jira link|unlink <query> <KEY...>   # Jira tickets this item covers
+todo jira refresh <query>                # re-read its tickets' Jira statuses now
 todo list --mine                 # items where I'm developer or QA
 todo actions                     # the project's Actions (defined on the server's settings page)
 todo action <query> <id>         # run one on an item; the outcome lands in its dev log

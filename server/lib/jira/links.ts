@@ -44,17 +44,25 @@ export async function linkedIssues(jira: JiraClient, keys: string[], fields: str
   return out;
 }
 
-export async function syncLinked(db: Db, jira: JiraClient, project: string, opts: {
+interface Mirror {
   since: Date | null;
-  fields: string[];
-  search: (jql: string) => Promise<any[]>;
   comments: (issue: any) => Promise<any[]>;
   meet: (p: Person) => Promise<void>;
+}
+
+export async function syncLinked(db: Db, jira: JiraClient, project: string, opts: Mirror & {
+  fields: string[];
+  search: (jql: string) => Promise<any[]>;
 }): Promise<LinkedResult> {
-  const out: LinkedResult = { backfilled: 0, comments: 0, files: 0 };
   const links = await fieldLinks(db, project);
-  if (!links.length) return out;
-  const issues = await linkedIssues(jira, keysOf(links), opts.fields, opts.search);
+  if (!links.length) return { backfilled: 0, comments: 0, files: 0 };
+  return mirrorIssues(db, jira, project, links, await linkedIssues(jira, keysOf(links), opts.fields, opts.search), opts);
+}
+
+/** Each fetched issue's status, attachments, request block and comments onto the links naming it. */
+async function mirrorIssues(db: Db, jira: JiraClient, project: string, links: any[], issues: any[], opts: Mirror):
+    Promise<LinkedResult> {
+  const out: LinkedResult = { backfilled: 0, comments: 0, files: 0 };
   await storeStatuses(db, project, links, issues);
   for (const issue of issues) {
     const f = issue.fields ?? {};
@@ -85,6 +93,26 @@ export async function syncLinkedStatuses(db: Db, jira: JiraClient, project: stri
   if (links.length) await storeStatuses(db, project, links, await linkedIssues(jira, keysOf(links), ["status"], search));
 }
 
+/** One item's tickets re-read from Jira now, onto every item in the project linking them:
+ * their statuses, and with `mirror` all a pass mirrors. The item's statuses, and its keys Jira didn't return. */
+export async function refreshLinked(db: Db, jira: JiraClient, project: string, itemUid: string, opts: {
+  fields: string[];
+  search: (jql: string) => Promise<any[]>;
+  mirror?: Omit<Mirror, "since">;
+}): Promise<{ statuses: Record<string, string | null>; unseen: string[] }> {
+  const links = await db.query(
+    `select * from jira_links where project = $1 and source = 'field' and jira_key in
+       (select jira_key from jira_links where project = $1 and item_uid = $2 and source = 'field')
+      order by linked_at, jira_key`, [project, itemUid]);
+  const issues = links.length ? await linkedIssues(jira, keysOf(links), opts.fields, opts.search) : [];
+  if (opts.mirror) await mirrorIssues(db, jira, project, links, issues, { ...opts.mirror, since: null });
+  else await storeStatuses(db, project, links, issues);
+  const mine = links.filter((l) => l.item_uid === itemUid);
+  const seen = new Set(issues.map((i) => String(i.key)));
+  return { statuses: Object.fromEntries(mine.map((l) => [String(l.jira_key), l.jira_status ?? null])),
+           unseen: keysOf(mine).filter((k) => !seen.has(k)) };
+}
+
 const fieldLinks = (db: Db, project: string) =>
   db.query("select * from jira_links where project = $1 and source = 'field' order by linked_at, jira_key", [project]);
 const keysOf = (links: any[]) => [...new Set(links.map((l) => String(l.jira_key)))];
@@ -99,7 +127,7 @@ async function storeStatuses(db: Db, project: string, links: any[], issues: any[
       l.jira_status = status;
     }
   }
-  await recordStatuses(db, project, links);
+  await recordStatuses(db, project, [...new Set(links.map((l) => String(l.item_uid)))]);
 }
 
 /** Append one item's issues that no pass has backfilled yet to its request;
@@ -155,14 +183,12 @@ async function backfill(db: Db, project: string, link: any, issue: any): Promise
 }
 
 /** Each item's `extra.jira_status`: its linked issues' Jira statuses, so the CLI can show them. */
-async function recordStatuses(db: Db, project: string, links: any[]): Promise<void> {
-  const byItem = new Map<string, Record<string, string>>();
-  for (const l of links) {
-    const m = byItem.get(l.item_uid) ?? {};
-    if (l.jira_status) m[l.jira_key] = l.jira_status;
-    byItem.set(l.item_uid, m);
-  }
-  for (const [itemUid, statuses] of byItem) {
+async function recordStatuses(db: Db, project: string, itemUids: string[]): Promise<void> {
+  for (const itemUid of itemUids) {
+    const links = await db.query("select jira_key, jira_status from jira_links where project = $1 and item_uid = $2 and source = 'field'",
+      [project, itemUid]);
+    const statuses: Record<string, string> = {};
+    for (const l of links) if (l.jira_status) statuses[l.jira_key] = l.jira_status;
     const [it] = await db.query("select extra->'jira_status' as s from items where project = $1 and uid = $2", [project, itemUid]);
     if (!it || JSON.stringify(sorted(it.s ?? {})) === JSON.stringify(sorted(statuses))) continue;
     await applyOps(db, project, [{ op_id: `jira:status:${project}:${itemUid}:${ulid()}`, op: "set", entity: "item",

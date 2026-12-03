@@ -3,7 +3,7 @@ import { applyOps, type Op } from "@/lib/apply";
 import { ulid } from "@/lib/ulid";
 import { migrate, pglite } from "@/lib/db";
 import { addProject } from "@/lib/auth";
-import { backfillLinked, linkedProjects, syncJira } from "@/lib/jira/sync";
+import { backfillLinked, linkedProjects, refreshItem, syncJira } from "@/lib/jira/sync";
 import { flushJira } from "@/lib/jira/flush";
 import { loadJiraSettings, saveJiraSettings } from "@/lib/jira/settings";
 import { outboundRules } from "@/lib/jira/rules";
@@ -290,6 +290,42 @@ describe("jira links mode", () => {
     await w.d.query("update projects set jira_poll = false where key = 'p'");
     await w.apply("alice", item("A", { status: "requested", extra: { jira: ["CNS-1"] } }));
     expect(await backfillLinked(w.d, "p", "A", { fetchImpl: fakeJira().impl })).toEqual({ skipped: "jira-issue mirrors this project's tickets" });
+  });
+
+  it("refreshes one item's tickets now, on every item linking them, and moves nothing in Jira", async () => {
+    const jira = fakeJira();
+    await w.apply("alice", item("A", { extra: { jira: ["CNS-1"] } }), item("B", { extra: { jira: ["CNS-1", "OPS-7"] } }));
+    await sync(jira.impl);
+    jira.issues["CNS-1"].fields.status = { name: "QA" };
+    jira.issues["CNS-1"].fields.comment = { total: 1, comments: [{ id: "c1", author: pat, body: adf("moved to QA"),
+                                                                   created: "2026-10-02T09:00:00.000+0000" }] };
+    jira.issues["OPS-7"].fields.status = { name: "Done" };
+    jira.calls.length = 0;
+    expect(await refreshItem(w.d, "p", "A", { fetchImpl: jira.impl })).toEqual({ statuses: { "CNS-1": "QA" } });
+    expect(jira.calls.map((c) => c.body?.jql).filter(Boolean)).toEqual(["key in (CNS-1)"]);
+    expect(jira.calls.filter((c) => c.method !== "GET" && !c.url.includes("/search/"))).toEqual([]);
+    const extra = async (uid: string) => (await w.d.query("select extra from items where uid = $1", [uid]))[0].extra;
+    expect((await extra("A")).jira_status).toEqual({ "CNS-1": "QA" });
+    expect((await extra("B")).jira_status).toEqual({ "CNS-1": "QA", "OPS-7": "In Progress" });
+    expect((await w.d.query("select text from notes where item_uid = 'A' and text like '%moved to QA%'"))).toHaveLength(1);
+    await refreshItem(w.d, "p", "A", { fetchImpl: jira.impl });
+    expect((await w.d.query("select text from notes where item_uid = 'A' and text like '%moved to QA%'"))).toHaveLength(1);
+  });
+
+  it("refreshes only statuses where jira-issue mirrors the project's tickets", async () => {
+    const jira = fakeJira();
+    await w.d.query("update projects set jira_poll = false where key = 'p'");
+    await w.apply("alice", item("A", { extra: { jira: ["CNS-1"] } }));
+    jira.issues["CNS-1"].fields.status = { name: "QA" };
+    expect((await refreshItem(w.d, "p", "A", { fetchImpl: jira.impl })).statuses).toEqual({ "CNS-1": "QA" });
+    expect(jira.calls.map((c) => c.body?.fields)).toEqual([["status"]]);
+    expect(await requests("A")).toEqual([]);
+  });
+
+  it("fails a refresh when the item links no ticket or Jira doesn't return one", async () => {
+    await w.apply("alice", item("A"), item("B", { extra: { jira: ["CNS-1", "GONE-1"] } }));
+    await expect(refreshItem(w.d, "p", "A", { fetchImpl: fakeJira().impl })).rejects.toThrow("links no Jira ticket");
+    await expect(refreshItem(w.d, "p", "B", { fetchImpl: fakeJira().impl })).rejects.toThrow("Jira didn't return GONE-1");
   });
 
   it("mirrors one issue's comments onto every item linking it, new ones included", async () => {

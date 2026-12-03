@@ -182,6 +182,11 @@ class Remote:
         path = f"/api/projects/{urllib.parse.quote(project)}/jira/backfill"
         return self.request("POST", path, {"item_uid": item_uid}, TRANSFER_TIMEOUT)
 
+    def jira_refresh(self, project: str, item_uid: str) -> dict:
+        """Re-read the item's linked tickets from Jira now: `{statuses: {key: status}}`."""
+        path = f"/api/projects/{urllib.parse.quote(project)}/jira/refresh"
+        return self.request("POST", path, {"item_uid": item_uid}, TRANSFER_TIMEOUT)
+
     def git_facts(self, project: str, facts: list) -> dict:
         path = f"/api/projects/{urllib.parse.quote(project)}/git-facts"
         return self.request("POST", path, {"facts": facts})

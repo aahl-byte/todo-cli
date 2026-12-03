@@ -587,6 +587,27 @@ def _jira_backfill(root: Path, item_id: str) -> None:
         print(f'{item_id}: request has {", ".join(r["backfilled"])}')
 
 
+def cmd_jira_refresh(root: Path, args) -> None:
+    """Have the server re-read the item's tickets from Jira now; the round after
+    the command brings the new statuses into the store."""
+    from .remote import RemoteError, remote_for
+
+    it = store.resolve_item(root, args.query)
+    if not it["jira"]:
+        die(f'{it["id"]} links no Jira ticket.', 1)
+    remote = remote_for(root)
+    if remote is None or sync.offline():
+        die("jira refresh needs the store synced to a team server.", 1)
+    if not it["uid"]:
+        die(f'{it["id"]} isn\'t on the server yet: run `todo sync` first.', 1)
+    try:
+        r = remote.jira_refresh(sync.sync_config(root)["project"], it["uid"])
+    except RemoteError as e:
+        die(f"jira refresh failed: {e}", 1)
+    statuses = r.get("statuses") or {}
+    print(f'{it["id"]}: jira ' + ", ".join(f"{k} ({v})" if v else k for k, v in statuses.items()))
+
+
 def cmd_jira_unlink(root: Path, args) -> None:
     it = store.resolve_item(root, args.query)
     keys = _jira_args(args.keys)
@@ -2341,6 +2362,9 @@ def build_parser() -> argparse.ArgumentParser:
         jl.add_argument("query", help="id or part of a title")
         jl.add_argument("keys", nargs="+", metavar="KEY", help="Jira issue key, e.g. CNS-123")
         jl.set_defaults(func=func)
+    jr = jsub.add_parser("refresh", parents=[common], help="re-read an item's Jira tickets now, their statuses first")
+    jr.add_argument("query", help="id or part of a title")
+    jr.set_defaults(func=cmd_jira_refresh)
 
     p = sub.add_parser("archive", parents=[common], help="archive done and cancelled items")
     p.set_defaults(func=cmd_archive)
