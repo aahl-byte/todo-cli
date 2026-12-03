@@ -41,6 +41,7 @@ class FakeServer:
         self.git_facts_offline = False
         self.jira_tickets = {}          # key → the block a backfill appends to the request
         self.jira_backfilled = set()    # (item uid, key)
+        self.jira_statuses = {}         # key → its status in Jira, for a refresh to read
         self.plugin_config = {}  # repo → {config, track, shipped, instances, grants}; None answers 404, like an older server
         self.plugin_creds = []   # (repo, connection, secret) per credential posted
         self.cred_endpoints = []  # the endpoint each was posted for
@@ -391,6 +392,18 @@ class FakeServer:
                                  "item_uid": item_uid, "data": {"text": req["text"] + "\n\n" + server.jira_tickets[k]},
                                  "base": {"text": req["versions"].get("text")}}, "jira-bridge")
                 return {"backfilled": keys}
+
+            def jira_refresh(self, project, item_uid):
+                """Like the server: the item's tickets' statuses from Jira onto it, or an error naming one Jira lacks."""
+                from todo.remote import RemoteError
+                keys = ((server.rows.get(item_uid) or {}).get("extra") or {}).get("jira") or []
+                missing = [k for k in keys if k not in server.jira_statuses]
+                if missing:
+                    raise RemoteError(f"fake: 502 Jira didn't return {', '.join(missing)}", 502)
+                statuses = {k: server.jira_statuses[k] for k in keys}
+                server._set({"op_id": f"jira:refresh:{item_uid}:{len(server.rows)}", "op": "set", "entity": "item",
+                             "uid": item_uid, "item_uid": item_uid, "data": {"extra.jira_status": statuses}}, "jira-bridge")
+                return {"statuses": statuses}
 
             def git_facts(self, project, facts):
                 if server.git_facts_offline:

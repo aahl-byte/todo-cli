@@ -1,9 +1,9 @@
 """`todo jira link/unlink`: the item's `jira:` list, shown by `todo get` and
-synced as an ordinary item field."""
+synced as an ordinary item field; `todo jira refresh` re-reads its statuses now."""
 
 import pytest
 
-from todo import store
+from todo import remote, store
 
 from .conftest import run_cli
 from .test_sync import item, make, pair, rnd, server  # noqa: F401 — fixtures
@@ -76,3 +76,40 @@ def test_a_status_the_bridge_records_reaches_get(pair, server, capsys):
     capsys.readouterr()
     run_cli(a, ["get", "login-bug"])
     assert "jira:      CNS-123 (In Review)" in capsys.readouterr().out
+
+
+def test_refresh_brings_the_tickets_current_status_into_the_store(pair, server, monkeypatch, capsys):
+    a, _ = pair
+    monkeypatch.setattr(remote, "remote_for", lambda root, timeout=None: server.client("alice"))
+    run_cli(a, ["jira", "link", "login-bug", "CNS-123"])
+    rnd(a, server, "alice")
+    server.jira_statuses["CNS-123"] = "QA"
+    capsys.readouterr()
+    run_cli(a, ["jira", "refresh", "login-bug"])
+    assert capsys.readouterr().out.strip().endswith(": jira CNS-123 (QA)")
+    rnd(a, server, "alice")
+    run_cli(a, ["get", "login-bug"])
+    assert "jira:      CNS-123 (QA)" in capsys.readouterr().out
+
+
+def test_refresh_fails_with_one_line_when_jira_lacks_a_ticket(pair, server, monkeypatch, capsys):
+    a, _ = pair
+    monkeypatch.setattr(remote, "remote_for", lambda root, timeout=None: server.client("alice"))
+    run_cli(a, ["jira", "link", "login-bug", "GONE-1"])
+    rnd(a, server, "alice")
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as e:
+        run_cli(a, ["jira", "refresh", "login-bug"])
+    assert e.value.code == 1
+    assert capsys.readouterr().err.strip() == "jira refresh failed: fake: 502 Jira didn't return GONE-1"
+
+
+def test_refresh_fails_for_an_item_with_no_ticket_or_no_server(root, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as e:
+        run_cli(root, ["jira", "refresh", "alpha"])
+    assert e.value.code == 1 and "links no Jira ticket" in capsys.readouterr().err
+    run_cli(root, ["jira", "link", "alpha", "CNS-1"])
+    monkeypatch.setattr(remote, "remote_for", lambda root, timeout=None: None)
+    with pytest.raises(SystemExit) as e:
+        run_cli(root, ["jira", "refresh", "alpha"])
+    assert e.value.code == 1 and "team server" in capsys.readouterr().err

@@ -194,6 +194,7 @@ todo list --tag T [--status S]            # items with every given tag
 todo phase <query> <N> ["<title>"]        # name a phase of the item's tasks
 todo relate|unrelate <query> <other>      # related work, shown on both items
 todo jira link|unlink <query> <KEY...>    # Jira tickets this item covers
+todo jira refresh <query>                 # re-read its tickets from Jira now
 todo reject <query> <text...>             # review/QA → qa-rejected with a required comment
 todo list --mine                          # where I'm developer or QA
 todo login <url> | whoami | sync | inbox   # team server
@@ -283,6 +284,7 @@ marks it `(untriaged)` when work began without triaging it.
 ```bash
 todo jira link safari CNS-123 CNS-456    # this item covers both tickets
 todo jira unlink safari CNS-456
+todo jira refresh safari                 # after moving a ticket in Jira
 ```
 
 The keys live in the item's `jira:` list, which syncs like any other field. An
@@ -294,6 +296,10 @@ summary and description are appended once to the item's request, as a
 comments arrive as comment notes. The append follows the request-version rules:
 a frozen request gets a new version, which sends the item back to `requested`.
 Jira's status never moves a linked item; `todo get` shows it next to each key.
+The server re-reads linked tickets at each poll; `todo jira refresh <query>` has
+it re-read the item's tickets now, storing what a poll would, and prints their
+statuses. It changes nothing in Jira, and exits non-zero, with a one-line
+reason, when the item links no ticket or Jira can't be read.
 
 ### Actions
 

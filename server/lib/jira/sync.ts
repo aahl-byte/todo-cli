@@ -5,7 +5,7 @@
 import type { Db } from "../db";
 import { JiraClient, type Fetch } from "./client";
 import { jiraConfig, jiraReadOnly } from "./config";
-import { backfillItem, syncLinked, syncLinkedStatuses } from "./links";
+import { backfillItem, refreshLinked, syncLinked, syncLinkedStatuses } from "./links";
 import { ensureUser } from "./people";
 
 type Person = { accountId?: string; displayName?: string } | null | undefined;
@@ -76,6 +76,26 @@ export async function backfillLinked(db: Db, projectKey: string, itemUid: string
   if (p.jira_poll === false) return { skipped: "jira-issue mirrors this project's tickets" };
   const jira = new JiraClient(cfg, opts.fetchImpl);
   return { backfilled: await backfillItem(db, jira, projectKey, itemUid, FIELDS, (jql) => search(jira, jql, FIELDS)) };
+}
+
+/** Re-read an item's linked tickets from Jira now rather than at the next poll,
+ * storing what a poll stores for them; their statuses on the item. Throws when
+ * Jira can't be asked, the item links no ticket, or Jira doesn't return one. */
+export async function refreshItem(db: Db, projectKey: string, itemUid: string, opts: { fetchImpl?: Fetch } = {}):
+    Promise<{ statuses: Record<string, string | null> }> {
+  const cfg = jiraConfig();
+  if (!cfg) throw new Error("Jira isn't configured on this server");
+  const [p] = await db.query("select jira_poll from projects where key = $1", [projectKey]);
+  if (!p) throw new Error(`No project ${projectKey}.`);
+  const jira = new JiraClient(cfg, opts.fetchImpl);
+  const statusOnly = p.jira_poll === false;
+  const fields = statusOnly ? ["status"] : FIELDS;
+  const r = await refreshLinked(db, jira, projectKey, itemUid, {
+    fields, search: (jql) => search(jira, jql, fields),
+    mirror: statusOnly ? undefined : { comments: (issue) => allComments(jira, issue), meet: async () => {} } });
+  if (!Object.keys(r.statuses).length) throw new Error("the item links no Jira ticket on the server");
+  if (r.unseen.length) throw new Error(`Jira didn't return ${r.unseen.join(", ")}`);
+  return { statuses: r.statuses };
 }
 
 /** Every project, for a poll that covers them all. */
