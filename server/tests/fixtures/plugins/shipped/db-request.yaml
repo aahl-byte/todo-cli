@@ -1,4 +1,4 @@
-about: db-request links each submission's PR and makes the item need it in the first tracked branch
+about: db-request links each submission's PR and makes the item need it in the first tracked branch, unless the submission is withdrawn, superseded or folded
 plugin: db-request
 instance: {id: default, name: (default)}
 event: {type: push, branch: feat/login}
@@ -12,12 +12,18 @@ responses:
       body:
         - {submission_id: 41, name: add-sessions, status: approved, pr_url: "https://github.com/acme/moneyball/pull/560", pr_state: open}
         - {submission_id: 42, name: draft-idea, status: draft, pr_url: null}
+        - {submission_id: 43, name: drop-flags, status: withdrawn, pr_url: "https://github.com/acme/moneyball/pull/562", pr_state: closed}
+        - {submission_id: 44, name: old-sessions, status: superseded, pr_url: "https://github.com/acme/moneyball/pull/563", pr_state: closed}
+        - {submission_id: 45, name: folded-in, status: folded, pr_url: "https://github.com/acme/moneyball/pull/564", pr_state: closed}
     - method: GET
       path: /api/submissions?repo=acme%2Fweb&branch=feat%2Flogin-api
       body: []
 expect:
   attached:
     - {kind: link, key: "link:https://github.com/acme/moneyball/pull/560", type: db-request, url: "https://github.com/acme/moneyball/pull/560", label: "db-request #41 · add-sessions (approved)"}
+    - {kind: link, key: "link:https://github.com/acme/moneyball/pull/562", type: db-request, url: "https://github.com/acme/moneyball/pull/562", label: "db-request #43 · drop-flags (withdrawn)"}
+    - {kind: link, key: "link:https://github.com/acme/moneyball/pull/563", type: db-request, url: "https://github.com/acme/moneyball/pull/563", label: "db-request #44 · old-sessions (superseded)"}
+    - {kind: link, key: "link:https://github.com/acme/moneyball/pull/564", type: db-request, url: "https://github.com/acme/moneyball/pull/564", label: "db-request #45 · folded-in (folded)"}
     - {kind: edge, key: "edge:https://github.com/acme/moneyball/pull/560 in staging", needs: "https://github.com/acme/moneyball/pull/560", in: staging, because: "db-request #41 add-sessions"}
   wouldSend: []
   log: []
