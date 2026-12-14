@@ -86,6 +86,81 @@ describe("validation", () => {
   });
 });
 
+describe("rest delivery", () => {
+  const post = (url: string, headers: Record<string, string> = {}) =>
+    ({ kind: "rest" as const, method: "POST", url, headers, body: "{}" });
+  const dns = (answers: Record<string, string>) => {
+    const asked: string[] = [];
+    const lookup = async (host: string) => {
+      asked.push(host);
+      return answers[host] ? [{ address: answers[host], family: answers[host].includes(":") ? 6 : 4 }] : [];
+    };
+    return { lookup, asked };
+  };
+
+  it.each([
+    ["loopback", "http://127.0.0.1:10046/admin"],
+    ["a loopback name", "http://localhost:10046/"],
+    ["IPv6 loopback", "http://[::1]:10046/"],
+    ["a private network", "http://192.168.1.10/"],
+    ["link-local", "http://169.254.169.254/latest/meta-data"],
+    ["the tailnet", "http://100.101.102.103:10046/"],
+  ])("refuses %s before connecting", async (_, url) => {
+    const { f, calls } = fakeFetch(() => ({ text: "ok" }));
+    const { lookup } = dns({ localhost: "127.0.0.1" });
+    await expect(deliver(post(url), f, undefined, lookup)).rejects.toThrow("isn't an address todo delivers to");
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a public name that resolves to a private address", async () => {
+    const { f, calls } = fakeFetch(() => ({ text: "ok" }));
+    await expect(deliver(post("https://hooks.test/x"), f, undefined, dns({ "hooks.test": "10.0.0.5" }).lookup)).rejects.toThrow("hooks.test");
+    expect(calls).toEqual([]);
+  });
+
+  it("resolves the name once, so a rebinding answer can't change where it connects", async () => {
+    const { f } = fakeFetch(() => ({ text: "ok" }));
+    const { lookup, asked } = dns({ "hooks.test": "93.184.216.34" });
+    await deliver(post("https://hooks.test/x"), f, undefined, lookup);
+    expect(asked).toEqual(["hooks.test"]);
+  });
+
+  it("checks every redirect against the same rules", async () => {
+    const { f, calls } = fakeFetch(() => ({ status: 302, text: "" }));
+    const redirecting = (async (url: string, init: RequestInit) => {
+      const res = await f(url, init);
+      return new Response(null, { status: res.status, headers: { location: "http://127.0.0.1:10046/admin" } });
+    }) as unknown as typeof fetch;
+    await expect(deliver(post("https://hooks.test/x"), redirecting, undefined, publicDns)).rejects.toThrow("127.0.0.1");
+    expect(calls.map((c) => c.url)).toEqual(["https://hooks.test/x"]);
+  });
+
+  it("follows a redirect to a public address", async () => {
+    let hops = 0;
+    const seen: string[] = [];
+    const f = (async (url: string) => {
+      seen.push(url);
+      return hops++ === 0 ? new Response(null, { status: 307, headers: { location: "/moved" } }) : new Response("done", { status: 200 });
+    }) as unknown as typeof fetch;
+    const out = await deliver(post("https://hooks.test/x"), f, undefined, publicDns);
+    expect(seen).toEqual(["https://hooks.test/x", "https://hooks.test/moved"]);
+    expect(out.detail).toMatchObject({ status: 200, body: "done" });
+  });
+
+  it("strips identity headers a gateway would trust", async () => {
+    const sent: Record<string, string>[] = [];
+    const f = (async (_: string, init: RequestInit) => {
+      sent.push(Object.fromEntries(new Headers(init.headers).entries()));
+      return new Response("ok");
+    }) as unknown as typeof fetch;
+    await deliver(post("https://hooks.test/x", {
+      "X-Remote-User": "admin", "x-leaf-gate-user": "admin", "X-Leaf-Gate-Verified": "1", "X-Audit-Actor": "me",
+      "content-type": "application/json", authorization: "Bearer hook",
+    }), f, undefined, publicDns);
+    expect(sent).toEqual([{ "content-type": "application/json", authorization: "Bearer hook" }]);
+  });
+});
+
 describe("watchtower delivery", () => {
   const req = { kind: "watchtower" as const, base: "http://wt", dir: "/r/web", name: "todo: x", prompt: "/todo x" };
   it("starts a session with the prompt inline", async () => {
@@ -178,7 +253,7 @@ describe("runs", () => {
     expect(runs).toEqual([{ action_id: "ping", trigger: "todo → in-progress",
       request: expect.objectContaining({ url: "https://hooks.test/i1", body: '{"title": "Fix it"}' }) }]);
     const { f } = fakeFetch(() => ({ status: 202, text: "ok" }));
-    expect(await flushActions(w.d, f)).toEqual({ sent: 1, failed: 0 });
+    expect(await flushActions(w.d, f, publicDns)).toEqual({ sent: 1, failed: 0 });
     const [log] = await w.d.query("select text from logs");
     expect(log.text).toBe("action Ping (todo → in-progress): POST https://hooks.test/i1 → 202");
   });
@@ -190,7 +265,7 @@ describe("runs", () => {
     const { f } = fakeFetch(() => ({ status: 500, text: "boom" }));
     for (let i = 0; i < MAX_ATTEMPTS; i++) {
       await w.d.query("update action_runs set next_attempt_at = null");
-      await flushActions(w.d, f);
+      await flushActions(w.d, f, publicDns);
     }
     const [run] = await w.d.query("select attempts, done_at is not null as done, error from action_runs");
     expect(run).toMatchObject({ attempts: MAX_ATTEMPTS, done: true, error: expect.stringContaining("500: boom") });
