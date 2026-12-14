@@ -1,4 +1,6 @@
 // Send one rendered Action. Mirrors todo/actions.py in the CLI.
+import net from "node:net";
+import { blockedAddress, pinnedFetch, systemLookup, type Resolved } from "../plugins/connections";
 import { apiBase, sessionUrl } from "../watchtower";
 import { INITIAL_PROMPT_MAX, type Request } from "./model";
 
@@ -8,6 +10,11 @@ const TIMEOUT_MS = 15_000;
 const IDLE_WAIT_MS = 90_000;
 const IDLE_POLL_MS = 2_000;
 const SNIPPET = 300;
+const MAX_REDIRECTS = 5;
+/** Headers a gateway or audit log on the far side would take as who is asking. */
+const IDENTITY_HEADER = /^(x-remote-user|x-leaf-gate-.*|x-audit-.*)$/i;
+/** Headers that stay behind when a redirect leaves the origin they were meant for. */
+const CREDENTIAL_HEADER = /^(authorization|cookie|proxy-authorization)$/i;
 /** Waits between sends while Watchtower can't see the session's input box yet. */
 const INPUT_RETRY_MS = [1_000, 2_000, 3_000, 3_000, 3_000, 3_000];
 
@@ -39,6 +46,64 @@ async function callJson(f: Fetch, method: string, url: string, body?: unknown) {
 }
 
 type Sleep = (ms: number) => Promise<unknown>;
+export type Lookup = (host: string) => Promise<Resolved[]>;
+
+/** The one address to connect to for `url`, refused when any address the name resolves to is on this host's own networks. */
+async function publicAddress(url: URL, lookup: Lookup): Promise<Resolved> {
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new DeliveryError(`${url.href} isn't an http or https address`);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  let found: Resolved[];
+  try {
+    found = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await lookup(host);
+  } catch {
+    found = [];
+  }
+  if (!found.length) throw new DeliveryError(`${url.hostname} doesn't resolve`);
+  if (found.some((a) => blockedAddress(a.address))) {
+    throw new DeliveryError(`${url.hostname} isn't an address todo delivers to: loopback, private, link-local and tailnet addresses are refused`);
+  }
+  return found[0];
+}
+
+/** A rest Action's request: each hop checked and connected to the address checked, identity headers dropped. */
+async function deliverRest(req: Extract<Request, { kind: "rest" }>, f: Fetch | undefined, lookup: Lookup): Promise<Outcome> {
+  let headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !IDENTITY_HEADER.test(k)));
+  let method = req.method;
+  let body = req.body;
+  let url: URL;
+  try {
+    url = new URL(req.url);
+  } catch {
+    throw new DeliveryError(`${req.url} isn't a URL`);
+  }
+  for (let hop = 0; ; hop++) {
+    const pin = await publicAddress(url, lookup);
+    const via = f ?? pinnedFetch(pin);
+    let res: Response;
+    try {
+      res = await via(url.href, { method, headers, body: body ?? undefined, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch (e) {
+      throw new DeliveryError(`${method} ${url.href} failed: ${(e as Error).message}`);
+    }
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (location) {
+      await res.body?.cancel().catch(() => {});
+      if (hop >= MAX_REDIRECTS) throw new DeliveryError(`${req.method} ${req.url} redirected more than ${MAX_REDIRECTS} times`);
+      const next = new URL(location, url);
+      if (next.origin !== url.origin) headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !CREDENTIAL_HEADER.test(k)));
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
+        method = "GET";
+        body = null;
+        headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== "content-type"));
+      }
+      url = next;
+      continue;
+    }
+    const text = await res.text().catch(() => "");
+    if (!res.ok) throw new DeliveryError(`${method} ${url.href} answered ${res.status}${text ? `: ${text.slice(0, SNIPPET)}` : ""}`);
+    return { summary: `${req.method} ${req.url} → ${res.status}`, detail: { status: res.status, body: text.slice(0, SNIPPET) } };
+  }
+}
 
 /** Watchtower refuses (and sends nothing) until the input box is on screen. */
 async function sendMessage(f: Fetch, base: string, id: string, text: string, sleep: Sleep) {
@@ -83,11 +148,11 @@ async function resumeStopped(f: Fetch, req: Extract<Request, { kind: "watchtower
   return { summary: `resumed Watchtower session ${req.name} (${sent.delivered ?? "sent"}): ${url}`, detail: { session: prev.id, url } };
 }
 
-export async function deliver(req: Request, f: Fetch = fetch, sleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<Outcome> {
-  if (req.kind === "rest") {
-    const { status, text } = await call(f, req.method, req.url, req.headers, req.body);
-    return { summary: `${req.method} ${req.url} → ${status}`, detail: { status, body: text.slice(0, SNIPPET) } };
-  }
+/** `f` stands in for the network in tests; without it a rest Action connects only to the address its check resolved. */
+export async function deliver(req: Request, given?: Fetch, sleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+                              lookup: Lookup = systemLookup): Promise<Outcome> {
+  if (req.kind === "rest") return deliverRest(req, given, lookup);
+  const f = given ?? fetch;
   const api = apiBase(req.base);
   const { sessions = [] } = await callJson(f, "GET", `${api}/api/roster`);
   const live = sessions.find((s: any) => s?.name === req.name && s?.state === "active" && s?.managed);

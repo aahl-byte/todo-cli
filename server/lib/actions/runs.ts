@@ -6,7 +6,7 @@ import { applyOps } from "../apply";
 import { checkoutDir } from "../checkouts";
 import { nowIso } from "../model";
 import { ulid } from "../ulid";
-import { deliver, type Fetch } from "./deliver";
+import { deliver, type Fetch, type Lookup } from "./deliver";
 import { firesOn, itemVars, render, storedActions, type ActionDef, type ItemLike } from "./model";
 
 export const MAX_ATTEMPTS = 4;
@@ -64,7 +64,7 @@ async function logLine(db: Db, row: any, text: string) {
   }], { handle: row.by, unconditional: true, bridge: true });
 }
 
-export async function flushActions(db: Db, f?: Fetch): Promise<{ sent: number; failed: number }> {
+export async function flushActions(db: Db, f?: Fetch, lookup?: Lookup): Promise<{ sent: number; failed: number }> {
   const crashed = await db.query(
     `update action_runs set claimed_at = null, done_at = now(), error = coalesce(error, 'the process stopped during the last attempt')
       where done_at is null and attempts >= $1 and claimed_at < now() - make_interval(mins => $2)
@@ -84,7 +84,7 @@ export async function flushActions(db: Db, f?: Fetch): Promise<{ sent: number; f
         returning *`, [id, LEASE_MINUTES]);
     if (!row) continue;
     try {
-      const outcome = await deliver(row.request, f);
+      const outcome = await deliver(row.request, f, undefined, lookup);
       await db.query("update action_runs set done_at = now(), claimed_at = null, error = null, result = $2::jsonb where id = $1",
         [row.id, JSON.stringify({ summary: outcome.summary, ...outcome.detail })]);
       await logLine(db, row, `action ${row.name} (${row.trigger}): ${outcome.summary}`);
