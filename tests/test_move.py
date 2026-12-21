@@ -2,7 +2,7 @@
 
 import pytest
 
-from todo import store
+from todo import review, store
 
 from .conftest import run_cli
 from .fake_server import FakeServer
@@ -15,6 +15,7 @@ def moved(tmp_path, monkeypatch):
     old, new = FakeServer("old"), FakeServer("new")
     src, dst = make(tmp_path, "src", old), make(tmp_path, "dst", new)
     monkeypatch.setenv("TODO_USER", "alice")
+    monkeypatch.setattr(review, "remote_for", lambda _root: old.client("alice"))
     run_cli(src, ["add", "Login bug"])
     run_cli(src, ["task", "add", "login-bug", "repro", "--phase", "1"])
     run_cli(src, ["note", "login-bug", "why it breaks"])

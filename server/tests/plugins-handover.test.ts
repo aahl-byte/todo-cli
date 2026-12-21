@@ -316,7 +316,7 @@ describe("moving the General tab's Actions here", () => {
 
   it("keeps a General tab loaded before the move from bringing a moved Action back", async () => {
     await made("watchtower", "here");
-    jar.set("todo_token", w.tokens.alice);
+    jar.set("todo_session", w.sessions.alice);
     const stale = await saveActionsAction("p", ACTIONS as never);
     expect(stale.ok).toBe(false);
     expect(stale.problems.map((p) => p.message)).toEqual([

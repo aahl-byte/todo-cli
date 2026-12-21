@@ -46,7 +46,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwA
     await page.fill("input[name=token]", tokens[who]);
     await page.click("button.primary");
     await page.waitForURL((u) => u.pathname === path);
-    if (!(await ctx.cookies()).some((c) => c.name === "todo_token")) throw new Error("sign-in cookie not stored");
+    if (!(await ctx.cookies()).some((c) => c.name === "todo_session")) throw new Error("sign-in cookie not stored");
   };
   const item = (id) => base + "/p/web/i/" + id;
   const visibleInputs = () => page.locator("main input:visible, main textarea:visible, main select:visible").count();

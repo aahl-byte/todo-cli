@@ -19,6 +19,7 @@ import { Docs } from "./Docs";
 import { Tasks } from "./Tasks";
 import { Rail } from "./Rail";
 import { RequestView } from "./RequestView";
+import { Review, reviewCount } from "./Review";
 import { forceTitle, WaitList } from "../Waits";
 
 type Row = Record<string, any>;
@@ -49,7 +50,7 @@ export function report(state: ActionState): boolean {
   return false;
 }
 
-type Tab = "comments" | "questions" | "tasks" | "notes" | "log";
+type Tab = "review" | "comments" | "questions" | "tasks" | "notes" | "log";
 
 // One visit per mount burst: an immediate remount (React's dev double effect)
 // shares the first call's answer instead of recording a second visit.
@@ -109,6 +110,11 @@ export function ItemView({ data, ctx }: { data: Data; ctx: Ctx }) {
   // `#n-3`, `#t-2`, `#l-5`: open the owning tab, expand and scroll to the entry.
   useEffect(() => {
     const go = () => {
+      if (window.location.hash === "#review") {
+        setTab("review");
+        setTimeout(() => document.getElementById("review")?.scrollIntoView(), 200);
+        return;
+      }
       const m = /^#([ntl])-(\d+)$/.exec(window.location.hash);
       if (!m) return;
       const n = Number(m[2]);
@@ -146,6 +152,7 @@ export function ItemView({ data, ctx }: { data: Data; ctx: Ctx }) {
   const newComments = data.comments.some((c) => isNew(c.ts, c.author, c.via));
   const newQuestions = threads(data.questions).some((t) => threadIsNew(isNew, t));
   const dot = <span className="new-dot" aria-label="new" />;
+  const toReview = reviewCount(data.review);
   const tabs: { key: Tab; label: string; n?: ReactNode }[] = [
     { key: "comments", label: "Comments", n: data.comments.length ? <>{newComments && dot}{data.comments.length}</> : null },
     { key: "questions", label: "Questions", n: openQs.length || myOpenQs || newQuestions ? <>{newQuestions && dot}
@@ -153,6 +160,7 @@ export function ItemView({ data, ctx }: { data: Data; ctx: Ctx }) {
     { key: "tasks", label: "Tasks", n: data.tasks.length ? `${tasksDone}/${data.tasks.length}` : null },
     { key: "notes", label: "Notes", n: data.notes.length || null },
     { key: "log", label: "Log", n: data.logs.length || null },
+    ...(data.review.sections.length ? [{ key: "review" as const, label: "Review", n: toReview ? <span className="q-n">{toReview}</span> : null }] : []),
   ];
 
   return (
@@ -174,6 +182,7 @@ export function ItemView({ data, ctx }: { data: Data; ctx: Ctx }) {
           ))}
         </div>
         <div role="tabpanel">
+          {tab === "review" && <Review review={data.review} ctx={ctx} />}
           {tab === "comments" && <Comments data={data} ctx={ctx} focus={focus} />}
           {tab === "questions" && <Questions data={data} ctx={ctx} focus={focus} />}
           {tab === "tasks" && <Tasks tasks={data.tasks} ctx={ctx} focus={focus} titles={data.phaseTitles} item={data.item} />}

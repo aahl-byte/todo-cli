@@ -13,7 +13,7 @@ beforeEach(async () => {
   w = await world();
   vi.stubEnv("GITHUB_TOKEN", "");
   jar.clear();
-  jar.set("todo_token", w.tokens.alice);
+  jar.set("todo_session", w.sessions.alice);
   await w.one("alice", item("B", { id: "b", status: "qa-approved" }));
   await w.d.query("insert into git_facts (project, item_uid, data, computed_by) values ('p', 'B', $1::jsonb, 'server')",
     [JSON.stringify({ needs: [{ id: "a", branch: "feat/a", state: "waiting", source: "git", evidence: "feat/b's PR is based on feat/a" }], waits_on: ["a"] })]);

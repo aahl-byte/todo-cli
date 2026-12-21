@@ -41,6 +41,9 @@ Design: `docs/plans/2026-10-02-team-store-design.md` and
    DATABASE_URL=... npm run project:add -- web "Web app"
    ```
 
+   Only a project's reviewers can submit verdicts on an item's Review tab, and
+   only this script sets them: `npm run project:reviewers -- web pat`.
+
    `user:add` prints the token that user signs in with in the dashboard.
    Running it again for the same handle issues a new token.
 

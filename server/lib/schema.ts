@@ -615,4 +615,76 @@ create table if not exists plugin_runs (
 alter table plugin_runs add column if not exists dry_run boolean not null default false;
 create index if not exists plugin_runs_instance on plugin_runs (project, repo, plugin, instance, id);
 create index if not exists plugin_runs_item on plugin_runs (project, item_uid, plugin, instance, id);
+
+create table if not exists browser_sessions (
+  id         bigserial primary key,
+  token_hash text not null unique,
+  handle     text not null references users(handle) on delete cascade,
+  created    timestamptz not null default now(),
+  expires    timestamptz not null
+);
+create index if not exists browser_sessions_handle on browser_sessions (handle);
+
+alter table projects add column if not exists reviewers text[] not null default '{}';
+alter table projects add column if not exists review_seq bigint not null default 0;
+
+create table if not exists review_sections (
+  project  text not null references projects(key),
+  section  text not null,
+  scope    text not null,
+  file     text not null,
+  position bigserial,
+  primary key (project, section)
+);
+
+create table if not exists review_revisions (
+  project        text not null,
+  section        text not null,
+  revision       integer not null,
+  item_uid       text not null,
+  text           text,
+  in_specs       text,
+  replaces       text,
+  replaced_text  text,
+  repeats_denied boolean not null default false,
+  at             text not null,
+  by             jsonb not null,
+  withdrawn_at   text,
+  withdrawn_by   jsonb,
+  primary key (project, section, revision),
+  foreign key (project, section) references review_sections (project, section),
+  foreign key (project, item_uid) references items (project, uid)
+);
+create index if not exists review_revisions_item on review_revisions (project, item_uid);
+
+create table if not exists review_submissions (
+  id       bigserial primary key,
+  project  text not null,
+  item_uid text not null,
+  at       text not null,
+  by       jsonb not null,
+  foreign key (project, item_uid) references items (project, uid)
+);
+create index if not exists review_submissions_project on review_submissions (project, id);
+
+create table if not exists review_verdicts (
+  submission_id bigint not null references review_submissions(id),
+  section       text not null,
+  revision      integer not null,
+  verdict       text not null check (verdict in ('approved', 'denied', 'changes requested')),
+  note          text,
+  primary key (submission_id, section)
+);
+
+create table if not exists review_questions (
+  id       bigserial primary key,
+  project  text not null,
+  section  text not null,
+  note     integer not null,
+  question text not null,
+  at       text not null,
+  by       jsonb not null,
+  foreign key (project, section) references review_sections (project, section)
+);
+create index if not exists review_questions_project on review_questions (project, id);
 `;

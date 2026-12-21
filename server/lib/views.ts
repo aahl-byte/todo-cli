@@ -3,6 +3,7 @@
 import type { Db, Row } from "./db";
 import { CHECK_KINDS, COMPLETE, PARKED, PAST_TRIAGE, aiTriageSql, deriveCalcStatus, itemBranches, tagList } from "./model";
 import { listDocs } from "./docs";
+import { itemReview } from "./reviews/store";
 import { matchEntries, matches, type Entry } from "./filters";
 import { unresolvedEdges, type GitFacts } from "./gitfacts";
 import { waitLines, type WaitLine } from "./waits";
@@ -15,16 +16,17 @@ export interface Project {
   name: string;
   deploy_step: boolean;
   seq: number;
+  review_seq: number;
 }
 
 export async function projects(d: Db): Promise<Project[]> {
-  const rows = await d.query("select key, name, deploy_step, seq from projects order by key");
-  return rows.map((r) => ({ ...r, seq: Number(r.seq) }) as Project);
+  const rows = await d.query("select key, name, deploy_step, seq, review_seq from projects order by key");
+  return rows.map((r) => ({ ...r, seq: Number(r.seq), review_seq: Number(r.review_seq) }) as Project);
 }
 
 export async function project(d: Db, key: string): Promise<Project | null> {
-  const [r] = await d.query("select key, name, deploy_step, seq from projects where key = $1", [key]);
-  return r ? ({ ...r, seq: Number(r.seq) } as Project) : null;
+  const [r] = await d.query("select key, name, deploy_step, seq, review_seq from projects where key = $1", [key]);
+  return r ? ({ ...r, seq: Number(r.seq), review_seq: Number(r.review_seq) } as Project) : null;
 }
 
 export async function users(d: Db): Promise<{ handle: string; name: string | null }[]> {
@@ -234,6 +236,7 @@ export async function item(d: Db, key: string, id: string) {
     choices: await choices(d, key),
     classes: await classChoices(d, key),
     tags: await tagChoices(d, key),
+    review: await itemReview(d, key, it.uid),
   };
 }
 

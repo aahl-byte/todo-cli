@@ -29,18 +29,47 @@ export async function userForToken(db: Db, token: string | null | undefined): Pr
   return { handle: row.handle, name: row.name };
 }
 
-/** The request's token: a Bearer header (CLI), or the dashboard's cookie. A
- * cookie only counts on a write when the request comes from our own origin,
- * so another site can't post with a signed-in user's cookie. */
-export function bearer(req: Request): string | null {
-  const h = req.headers.get("authorization") ?? "";
-  const m = /^Bearer\s+(.+)$/i.exec(h);
-  if (m) return m[1].trim();
-  const cookie = req.headers.get("cookie") ?? "";
-  const c = /(?:^|;\s*)todo_token=([^;]+)/.exec(cookie);
-  if (!c) return null;
-  if (req.method !== "GET" && req.method !== "HEAD" && !sameOrigin(req)) return null;
-  return decodeURIComponent(c[1]);
+export const SESSION_COOKIE = "todo_session";
+export const SESSION_DAYS = 90;
+
+export interface BrowserUser extends User {
+  session: string;
+}
+
+export async function startBrowserSession(db: Db, handle: string, loginToken: string): Promise<string | null> {
+  if (!loginToken) return null;
+  const [user] = await db.query("select handle from users where token_hash = $1 and ($2 = '' or handle = $2)", [hashToken(loginToken), handle]);
+  if (!user) return null;
+  const session = newToken();
+  await db.query("delete from browser_sessions where expires < now()");
+  await db.query("insert into browser_sessions (token_hash, handle, expires) values ($1, $2, now() + make_interval(days => $3))",
+    [hashToken(session), user.handle, SESSION_DAYS]);
+  return session;
+}
+
+export async function endBrowserSession(db: Db, session: string | null | undefined): Promise<void> {
+  if (session) await db.query("delete from browser_sessions where token_hash = $1", [hashToken(session)]);
+}
+
+export async function userForSession(db: Db, session: string | null | undefined): Promise<BrowserUser | null> {
+  if (!session) return null;
+  const [row] = await db.query(
+    `select s.id, u.handle, u.name from browser_sessions s join users u on u.handle = s.handle
+      where s.token_hash = $1 and s.expires > now()`, [hashToken(session)]);
+  return row ? { handle: row.handle, name: row.name, session: `browser-${row.id}` } : null;
+}
+
+export async function userForRequest(db: Db, req: Request): Promise<User | null> {
+  const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
+  if (bearer) return userForToken(db, bearer[1].trim());
+  const isWrite = req.method !== "GET" && req.method !== "HEAD";
+  if (isWrite && !sameOrigin(req)) return null;
+  return userForSession(db, sessionCookie(req));
+}
+
+function sessionCookie(req: Request): string | null {
+  const found = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(req.headers.get("cookie") ?? "");
+  return found ? decodeURIComponent(found[1]) : null;
 }
 
 function sameOrigin(req: Request): boolean {
@@ -59,6 +88,7 @@ export async function addUser(db: Db, handle: string, name?: string, token: stri
     `insert into users (handle, name, token_hash) values ($1, $2, $3)
      on conflict (handle) do update set token_hash = excluded.token_hash, name = coalesce(excluded.name, users.name)`,
     [handle, name ?? null, hashToken(token)]);
+  await db.query("delete from browser_sessions where handle = $1", [handle]);
   return token;
 }
 

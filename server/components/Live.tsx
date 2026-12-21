@@ -9,9 +9,10 @@ import { withBase } from "@/lib/base";
 
 const EVERY_MS = 3000;
 
-export function Live({ project, cursor }: { project?: string; cursor?: number }) {
+export function Live({ project, cursor, reviewSeq }: { project?: string; cursor?: number; reviewSeq?: number }) {
   const router = useRouter();
   const at = useRef(cursor ?? 0);
+  const reviewsAt = useRef(reviewSeq ?? 0);
   const [online, setOnline] = useState(true);
   const [unread, setUnread] = useState(0);
 
@@ -26,6 +27,10 @@ export function Live({ project, cursor }: { project?: string; cursor?: number })
           const res = await fetch(withBase(`/api/projects/${encodeURIComponent(project)}/changes?since=${at.current}&limit=200`), { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
           const body = await res.json();
+          if (body.review_seq !== undefined && body.review_seq !== reviewsAt.current) {
+            reviewsAt.current = body.review_seq;
+            router.refresh();
+          }
           if (body.changes?.length) {
             at.current = body.cursor;
             router.refresh();

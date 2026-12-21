@@ -5,7 +5,13 @@ export async function inbox(db: Db, handle: string, opts: { all?: boolean; since
   const rows = await db.query(
     `select n.id, n.kind, n.project, n.created, n.read_at, n.note_uid, n.actor,
             i.id as item_id, i.title as item_title, i.status as item_status,
-            n.item_uid, nt.n as note_n, nt.text as note_text, nt.author as note_author, nt.kind as note_kind, nt.meta as note_meta
+            n.item_uid, nt.n as note_n, nt.text as note_text, nt.author as note_author, nt.kind as note_kind, nt.meta as note_meta,
+            n.kind = 'review' and not exists (select 1 from review_revisions r
+              where r.project = n.project and r.item_uid = n.item_uid and r.withdrawn_at is null and not r.repeats_denied
+                and not exists (select 1 from review_revisions later where later.project = r.project and later.section = r.section
+                                  and later.revision > r.revision and later.withdrawn_at is null)
+                and not exists (select 1 from review_verdicts v join review_submissions s on s.id = v.submission_id
+                                 where s.project = r.project and v.section = r.section and v.revision = r.revision)) as review_done
        from notifications n
        join items i on i.uid = n.item_uid and i.project = n.project
        left join notes nt on nt.uid = n.note_uid and nt.project = n.project
@@ -60,7 +66,7 @@ export async function markSeen(db: Db, handle: string, project: string, itemUid:
 }
 
 /** Notices that ask something of you; the rest are for your information. */
-export const NEEDS_YOU = ["qa-rejection", "clarification", "ready-for-qa", "mention"];
+export const NEEDS_YOU = ["qa-rejection", "clarification", "ready-for-qa", "mention", "review", "review-question"];
 
 export interface InboxGroup {
   key: string;
@@ -77,6 +83,7 @@ export interface InboxGroup {
 export function settled(n: Record<string, any>): boolean {
   if (n.kind === "ready-for-qa") return n.item_status !== "ready-for-qa";
   if (n.kind === "qa-rejection") return n.item_status !== "qa-rejected";
+  if (n.kind === "review") return !!n.review_done;
   if (n.kind === "clarification") return n.note_meta?.state === "answered";
   return false;
 }

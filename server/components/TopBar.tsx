@@ -24,7 +24,7 @@ export function TopBar({ handle, project, all }: { handle: string; project?: Pro
       <span className="spacer" />
       {jiraReadOnly() && <span className="tag" data-tip="Jira is mirrored here; nothing is written back">Jira read-only</span>}
       {project && <Link href={`/p/${project.key}/new`} className="add"><span className="pl" aria-hidden="true">+</span>request</Link>}
-      <Live project={project?.key} cursor={project?.seq} />
+      <Live project={project?.key} cursor={project?.seq} reviewSeq={project?.review_seq} />
       <details className="switcher user">
         <summary className="label">{handle}<span className="caret">▾</span></summary>
         <div className="menu"><Link href="/displays">wall display</Link><Link href="/devices">command lines</Link><form action={logoutAction}><button className="add">sign out</button></form></div>

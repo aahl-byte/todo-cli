@@ -36,7 +36,7 @@ from . import identity
 from . import init as init_mod
 from . import link as link_mod
 from . import move as move_mod
-from . import checkout, docs, filecache, gitfacts, migrate, plugin_config, remote, render, store, sync
+from . import checkout, docs, filecache, gitfacts, migrate, plugin_config, remote, render, review, store, sync
 from . import connections as connections_mod
 from . import plugins as plugins_mod
 from .status import ACTIVE, COMPLETE, REASONED, SHORTCUT_HELP, SHORTCUTS, STATUSES, TERMINAL
@@ -45,6 +45,9 @@ from .util import die, now, to_str
 # Shortcuts that make no sense for a child task: `deploy` is gated by the item's
 # checks.
 ITEM_ONLY = {"deploy"}
+
+REVIEW_SECTIONS = "review-sections"
+REVIEW_VERBS = {"propose", "show", "ask", "withdraw"}
 
 # Commands that manage sync themselves.
 NO_AUTO_SYNC = {"sync", "whoami", "inbox", "migrate"}
@@ -1101,7 +1104,9 @@ def cmd_archive(root: Path, args) -> None:
 def cmd_move(root: Path, args) -> None:
     _require_root(root)
     dst_root = _move_target(args.to)
-    uid = store.resolve_item(root, args.query).get("uid")
+    it = store.resolve_item(root, args.query)
+    review.refuse_move_of_reviewed(root, it)
+    uid = it.get("uid")
     with sync.locked(dst_root, [uid] if uid else []):
         dst = move_mod.move_item(root, args.query, dst_root)
     print(f"moved {dst.name} → {dst_root}")
@@ -2366,6 +2371,27 @@ def build_parser() -> argparse.ArgumentParser:
     jr.add_argument("query", help="id or part of a title")
     jr.set_defaults(func=cmd_jira_refresh)
 
+    rp = sub.add_parser(REVIEW_SECTIONS, prog="todo review", parents=[common], help="`todo review propose|show|ask|withdraw`: propose sections for the owner to approve, and read the verdicts")
+    rsub = rp.add_subparsers(dest="reviewcmd", metavar="<reviewcmd>")
+    rv = rsub.add_parser("propose", parents=[common], help="propose sections, or return revised text")
+    rv.add_argument("query", help="id or part of a title")
+    rv.add_argument("sections", metavar="FILE", help='{"sections": [{section, scope, file, text, inSpecs, replaces?, replacedText?}]}, "-" for stdin')
+    rv.set_defaults(func=review.propose)
+    rv = rsub.add_parser("show", parents=[common], help="each section's status, text, notes and questions")
+    rv.add_argument("query", help="id or part of a title")
+    rv.add_argument("--json", action="store_true", help="print as JSON")
+    rv.set_defaults(func=review.show)
+    rv = rsub.add_parser("ask", parents=[common], help="ask about the owner's note on a section")
+    rv.add_argument("query", help="id or part of a title")
+    rv.add_argument("section", help="the section's full name")
+    rv.add_argument("text", nargs="+", help="the question")
+    rv.add_argument("--note", type=int, default=None, metavar="N", help="the note it is about (default: the latest)")
+    rv.set_defaults(func=review.ask)
+    rv = rsub.add_parser("withdraw", parents=[common], help="take back a section that is still waiting")
+    rv.add_argument("query", help="id or part of a title")
+    rv.add_argument("section", help="the section's full name")
+    rv.set_defaults(func=review.withdraw)
+
     p = sub.add_parser("archive", parents=[common], help="archive done and cancelled items")
     p.set_defaults(func=cmd_archive)
 
@@ -2451,13 +2477,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _separate_review_verbs(argv: list) -> list:
+    at = 0
+    while at < len(argv) and argv[at].startswith("-"):
+        at += 2 if argv[at] in ("--dir", "--file") else 1
+    is_review_verb = argv[at:at + 1] == ["review"] and argv[at + 1:at + 2] and argv[at + 1] in REVIEW_VERBS
+    names_an_item = len(argv) > at + 2
+    return [*argv[:at], REVIEW_SECTIONS, *argv[at + 1:]] if is_review_verb and names_an_item else argv
+
+
 def main():
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(_separate_review_verbs(sys.argv[1:]))
     if not getattr(args, "command", None):
         parser.print_help()
         sys.exit(0)
-    if args.command in ("task", "check", "jira", "doc", "connection", "plugin") and not getattr(args, "func", None):
+    if args.command in ("task", "check", "jira", "doc", "connection", "plugin", REVIEW_SECTIONS) and not getattr(args, "func", None):
         parser.parse_args([args.command, "--help"])
         sys.exit(0)
     if getattr(args, "via", None):
