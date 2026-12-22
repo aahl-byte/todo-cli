@@ -910,8 +910,8 @@ input.big { font-size: 15px; padding: 7px 9px; }
 .review-text i { position: absolute; left: 8px; font-style: normal; }
 .review-text b { color: var(--md-strong); }
 .review-text em { font-style: normal; color: var(--cyan); }
-.review-text .add { background: #17352a; }
-.review-text .del { background: #3a2023; color: var(--r-dim); }
+.review-text .line-add { background: #17352a; }
+.review-text .line-del { background: #3a2023; color: var(--r-dim); }
 .review-acts { flex: none; display: flex; flex-direction: column; gap: 6px; align-self: center; }
 .review-acts button { width: 44px; padding: 0; display: grid; place-items: center; }
 .review-acts svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

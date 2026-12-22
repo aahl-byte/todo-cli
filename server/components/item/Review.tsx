@@ -168,7 +168,7 @@ function SectionText({ s }: { s: SectionView }) {
   return (
     <div className={`review-text ${isSteps ? "steps" : "prose"}`}>
       {lines.map((line, i) => (
-        <div key={i} className={line.kind}>
+        <div key={i} className={`line-${line.kind}`}>
           {line.kind !== "same" && <i aria-label={line.kind === "add" ? "added" : "removed"}>{SIGN[line.kind]}</i>}
           {isSteps ? <Step text={visible(line.text)} /> : visible(line.text)}
         </div>

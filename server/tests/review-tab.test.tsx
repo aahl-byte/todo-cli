@@ -57,11 +57,11 @@ describe("section card", () => {
   });
 
   it("shows a removal's text struck out, and a rename without its old text with no diff", () => {
-    expect(card(view({ text: null, inSpecs: "Then x" }))).toMatch(/class="del".*Then/);
+    expect(card(view({ text: null, inSpecs: "Then x" }))).toMatch(/class="line-del".*Then/);
     const renamed = card(view({ replaces: "Claims > Refuse" }));
     expect(renamed).toContain("Replaces <b>Claims &gt; Refuse</b>");
-    expect(renamed).not.toMatch(/class="(add|del)"/);
-    expect(card(view({ replaces: "Claims > Refuse", replacedText: "Then x" }))).toMatch(/class="del".*class="add"/);
+    expect(renamed).not.toMatch(/class="line-(add|del)"/);
+    expect(card(view({ replaces: "Claims > Refuse", replacedText: "Then x" }))).toMatch(/class="line-del".*class="line-add"/);
   });
 
   it("shows raw text, with hidden characters and markup in sight", () => {

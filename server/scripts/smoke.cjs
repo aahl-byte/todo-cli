@@ -1106,11 +1106,47 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwA
     await wide.close();
   });
 
+  await step("review: mark sections, survive a reload, submit them together", async () => {
+    const path = "/p/web/i/allow-escalation-while-a-part-waits-for";
+    await login("pat", path);
+    await page.goto(base + path + "#review");
+    await page.locator(".review-bar").waitFor();
+    const count = () => page.locator(".review-bar span").textContent();
+    const card = (title) => page.locator(".review-card", { has: page.locator("h2", { hasText: title }) });
+    if (!(await count()).startsWith("0 of 7 marked")) throw new Error(await count());
+    await page.screenshot({ path: out + "/review-laptop.png", fullPage: true });
+    await card("Cancel a claim").getByRole("button", { name: /^Accept/ }).click();
+    if (await card("Cancel a claim").locator("textarea").count()) throw new Error("a plain accept opened a note box");
+    await card("Send a claim to work").getByRole("button", { name: /^Accept/ }).click();
+    await card("Send a claim to work").locator("textarea").fill("Name the part.");
+    await card("Deny a claim while").getByRole("button", { name: /^Request changes/ }).click();
+    if (!(await count()).startsWith("Add a note to: Claims > Deny a claim")) throw new Error(await count());
+    if (!(await page.locator(".review-submit").isDisabled())) throw new Error("submit is open without the note");
+    await card("Deny a claim while").locator("textarea").fill("Say who is told.");
+    await page.reload();
+    await page.locator(".review-card.attn").first().waitFor();
+    if (!(await count()).startsWith("3 of 7 marked")) throw new Error("the marks did not survive a reload: " + (await count()));
+    await page.screenshot({ path: out + "/review-marked-laptop.png", fullPage: true });
+    await page.click(".review-submit");
+    await page.getByText("Approved, ready to build").waitFor();
+    await page.screenshot({ path: out + "/review-sent-laptop.png", fullPage: true });
+    await page.getByRole("button", { name: "Back to the sections" }).click();
+    if (!(await count()).startsWith("0 of 4 marked")) throw new Error(await count());
+    if (!(await card("Deny a claim while").getAttribute("class")).includes("settled")) throw new Error("a judged section is still highlighted");
+  });
+
+  await step("review: only a reviewer gets the controls", async () => {
+    await login("dev", "/p/web");
+    await page.goto(base + "/p/web/i/allow-escalation-while-a-part-waits-for#review");
+    await page.getByText("Only pat can judge these sections.").waitFor();
+    if (await page.locator(".review-acts, .review-bar").count()) throw new Error("dev sees the review controls");
+  });
+
   await step("narrow screens never scroll sideways", async () => {
     const mobile = await browser.newContext({ viewport: { width: 400, height: 860 } });
     await mobile.addCookies(await ctx.cookies());
     const mp = await mobile.newPage();
-    for (const path of ["/p/web", "/p/web/i/export-invoices-as-csv", "/p/web/i/safari-login-fails-after-password-reset", "/p/web/qa", "/p/web/deploy", "/inbox",
+    for (const path of ["/p/web", "/p/web/i/export-invoices-as-csv", "/p/web/i/safari-login-fails-after-password-reset", "/p/web/i/allow-escalation-while-a-part-waits-for#review", "/p/web/qa", "/p/web/deploy", "/inbox",
                         "/p/web/settings/automation?repo=acme%2Fapi"]) {
       await mp.goto(base + path);
       await mp.waitForTimeout(400);
