@@ -44,7 +44,7 @@ beforeEach(async () => {
   resetGitFactsCache();
   vi.stubGlobal("fetch", (await configured(w.d, { file: FILE, tips: { main: "m1", staging: "s1", "feat/x": "x1" } })).impl);
   jar.clear();
-  jar.set("todo_token", w.tokens.alice);
+  jar.set("todo_session", w.sessions.alice);
   await w.d.query("insert into project_plugin_repos (project, repo, added_by) values ('p', 'acme/web', 'alice')");
   await w.one("alice", item("I1", { status: "in-progress", extra: { repo: "acme/web", branches: ["feat/x"] } }));
 });

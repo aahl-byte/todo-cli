@@ -1,6 +1,6 @@
 ---
 name: todo
-version: 0.20.0
+version: 0.21.0
 description: Use when reading, updating, or tracking work in a project's structured .TODO/ store — pull a specific item, triage it (write its request, fill its type, priority, app, section, repo and branch, plan its phased tasks), change its status through the lifecycle (todo → in-triage → in-progress → review → done, or the team lifecycle through QA and deploy), and attach what you produce (the documents you write as docs, PR and preview links, notes, questions, deployment checks, dev-log entries). Use whenever you start, plan, or finish a tracked task so the store stays the source of truth.
 ---
 
@@ -346,6 +346,10 @@ todo plugin list|test|run ...    # a repo's plugins; test: dry-run against an it
 todo plugin enable|disable <p>   # switch a shipped plugin on or off for a repo
 todo plugin deploy-branches [<b>...]   # show or set a repo's deploy branches (--add, --remove, --clear)
 todo connection list|add|auth|test ...   # endpoints plugins call, and this host's secrets for them
+todo review propose <query> <file>   # send sections (scenarios, headings) to the owner's Review tab, or return revised text; the file is JSON, "-" reads stdin
+todo review show <query> [--json]        # each section's verdict, notes and questions; only submitted reviews show
+todo review ask <query> "<section>" "<question>" [--note N]   # ask about the owner's note
+todo review withdraw <query> "<section>" # take back a section still waiting
 todo phase <query> <N> ["<title>"]       # name a phase; no title clears it
 todo relate|unrelate <query> <other>     # related work, shown on both items
 todo jira link|unlink <query> <KEY...>   # Jira tickets this item covers

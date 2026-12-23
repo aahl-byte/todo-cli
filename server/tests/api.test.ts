@@ -68,11 +68,11 @@ describe("api", () => {
 describe("cookie auth", () => {
   const withCookie = (method: string, origin?: string) => new Request("http://todo.test/api/inbox/read", {
     method, body: method === "GET" ? undefined : JSON.stringify({ ids: [] }),
-    headers: { cookie: `todo_token=${w.tokens.alice}`, host: "todo.test", ...(origin ? { origin } : {}) },
+    headers: { cookie: `todo_session=${w.sessions.alice}`, host: "todo.test", ...(origin ? { origin } : {}) },
   });
 
   it("accepts the dashboard cookie on reads and same-origin writes", async () => {
-    expect((await inboxGET(new Request("http://todo.test/api/inbox", { headers: { cookie: `todo_token=${w.tokens.alice}` } }))).status).toBe(200);
+    expect((await inboxGET(new Request("http://todo.test/api/inbox", { headers: { cookie: `todo_session=${w.sessions.alice}` } }))).status).toBe(200);
     expect((await readPOST(withCookie("POST", "http://todo.test"))).status).toBe(200);
   });
 

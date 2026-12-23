@@ -78,9 +78,9 @@ function holding(net: Fetch, reads: () => string[]) {
   return { f, writes };
 }
 
-async function oldAction(req: Request, id: string, net: Fetch, reads: string[]): Promise<string[]> {
+async function oldAction(req: Request, id: string, net: Fetch, reads: string[], lookup?: AddressGuard["lookup"]): Promise<string[]> {
   const { f, writes } = holding(net, () => reads);
-  await deliver(req, f, async () => {}).catch(() => {});
+  await deliver(req, f, async () => {}, lookup).catch(() => {});
   const w = writes[0];
   if (!w) return [`action ${id}: sends nothing`];
   return [sendLine(id, w.method, w.url, w.body, req.kind === "rest" ? req.headers : undefined)];
@@ -178,7 +178,7 @@ export async function parity(d: Db, project: string, opts: ParityOptions): Promi
     }
     for (const a of actions.filter((x) => firesOn(x, m.from_status, m.to_status))) {
       const req = render(a, itemVars(project, it as ItemLike, m.from_status, m.by, process.env.PUBLIC_URL ?? "", await places(it, m.by)));
-      old.push(...(await oldAction(req, a.id, net, reads)));
+      old.push(...(await oldAction(req, a.id, net, reads, opts.lookup)));
     }
     await replay(it, m.ts, `${m.from_status} → ${m.to_status} by ${m.by}`, m.by, { type: "status", from: m.from_status, to: m.to_status }, old, fires);
   }
@@ -190,7 +190,7 @@ export async function parity(d: Db, project: string, opts: ParityOptions): Promi
     if (!it || !a) continue;
     const req = render(a, itemVars(project, it as ItemLike, "", r.by, process.env.PUBLIC_URL ?? "", await places(it, r.by)));
     await replay(it, new Date(r.created).toISOString(), `manual ${a.id} by ${r.by}`, r.by,
-                 { type: "manual", instance: actionInstanceId(a) }, await oldAction(req, a.id, net, reads));
+                 { type: "manual", instance: actionInstanceId(a) }, await oldAction(req, a.id, net, reads, opts.lookup));
   }
   return { cases, diffs: cases.filter((c) => !c.same).length, plan };
 }

@@ -8,6 +8,8 @@ import { addDisplay } from "../lib/display";
 import { db } from "../lib/db";
 import { tokenHash } from "../lib/github-token";
 import { putConnection, putCustom, putInstances, putTrack, setShipped } from "../lib/plugins/store";
+import type { ProposedSection } from "../lib/reviews/sections";
+import { ask, propose, submitReview } from "../lib/reviews/store";
 import { ulid } from "../lib/ulid";
 
 const d = await db();
@@ -95,6 +97,42 @@ for (const s of ["in-triage", "todo", "in-progress", "review", "ready-for-qa", "
 await child(tz, "dev", "check", { kind: "db-script", title: "convert timestamps", payload: "db/2026-10-02-utc.sql" });
 await child(tz, "dev", "check", { kind: "env-var", title: "set TZ", payload: "TZ=UTC" });
 await child(tz, "dev", "check", { kind: "manual-step", title: "spot-check reports", timing: "post-deploy" });
+
+await d.query("update projects set reviewers = '{pat}' where key = 'web'");
+const claims = await item("web", "Allow escalation while a part waits for authorization", { ...W, type: "bug", priority: "high" },
+  "A Hold Auth claim is stuck while its part is in Needs Warranty Auth. Staff need to escalate, deny or cancel it without waiting for the part.");
+await status(claims, "dev", "in-triage");
+const HOLD = "Given claim:roof-leak has status:hold-auth\nAnd part:roof-seal has status:needs-warranty-auth\n";
+const scenario = (title: string, steps: string | null, more: Partial<ProposedSection> = {}): ProposedSection => ({
+  section: `Claims > ${title}`, scope: "scenario", file: "specs/claims.feature", text: steps && `Scenario: ${title}\n${steps}`, inSpecs: null, ...more });
+const planner = { user: "dev", role: "planner" };
+const CANCEL = "Cancel a claim while a part waits", TO_WORK = "Send a claim to work while a part waits", MORE = "Escalate a claim that needs more info", ESCALATE = "Escalate a claim while a part waits";
+const greyed = scenario(TO_WORK, `${HOLD}When emp:wes opens claim:roof-leak\nThen button:waiting-on-work is greyed`);
+await propose(d, "web", claims.uid, planner, [
+  scenario(CANCEL, `${HOLD}When emp:wes cancels claim:roof-leak\nThen claim:roof-leak is closed`), greyed,
+  scenario(MORE, "Given claim:slide-out has status:needs-more-info\nWhen emp:wes escalates claim:slide-out\nThen claim:slide-out has status:new-warranty-escalation"),
+  scenario(ESCALATE, `${HOLD}When emp:wes escalates claim:roof-leak\nThen claim:roof-leak has status:new-warranty-escalation`),
+  scenario("Reopen a cancelled claim", "Given claim:roof-leak has status:cancelled\nWhen emp:wes reopens claim:roof-leak\nThen claim:roof-leak has status:draft"),
+]);
+await submitReview(d, "web", claims.uid, { user: "pat" }, [
+  { section: greyed.section, revision: 1, verdict: "changes requested", note: "Say why the button is greyed." },
+  { section: `Claims > ${CANCEL}`, revision: 1, verdict: "changes requested", note: "Name the status the claim lands in." },
+  { section: `Claims > ${MORE}`, revision: 1, verdict: "denied", note: "Not from Needs More Info. Finish the info first." },
+  { section: `Claims > ${ESCALATE}`, revision: 1, verdict: "approved" },
+  { section: "Claims > Reopen a cancelled claim", revision: 1, verdict: "denied", note: "A cancelled claim stays cancelled." },
+]);
+await propose(d, "web", claims.uid, planner, [
+  scenario(CANCEL, `${HOLD}When emp:wes cancels claim:roof-leak\nThen claim:roof-leak has status:cancelled`),
+  scenario(MORE, "Given claim:slide-out has status:needs-more-info\nWhen emp:wes opens claim:slide-out\nThen button:escalate is greyed"),
+  scenario("Deny a claim while a part waits", `${HOLD}When emp:wes denies claim:roof-leak\nThen claim:roof-leak has status:denied`),
+  scenario("Hold a claim by hand", null, { inSpecs: "Scenario: Hold a claim by hand\nWhen emp:wes holds claim:roof-leak\nThen claim:roof-leak has status:hold-auth" }),
+  scenario("Return a denied claim to its owner", "When emp:wes denies claim:roof-leak\nThen cust:ana is told why",
+    { replaces: "Claims > Tell the owner about a denial", replacedText: "Scenario: Tell the owner about a denial\nWhen emp:wes denies claim:roof-leak\nThen cust:ana is emailed" }),
+  { section: "Claims (description)", scope: "specs/claims.feature (description)", file: "specs/claims.feature",
+    text: "Feature: Claims\nA warranty claim follows one repair from the dealer's first report to the manufacturer's payment. Staff can escalate, deny or cancel a claim at any time, whatever its parts are waiting for.",
+    inSpecs: "Feature: Claims\nA warranty claim follows one repair from the dealer's first report to the manufacturer's payment. Staff wait for every part before they escalate, deny or cancel a claim." },
+]);
+await ask(d, "web", claims.uid, planner, { section: greyed.section, question: "You asked for a reason on the greyed button. Should it name the part, or only say a part is waiting?" });
 
 // acme/web's plugin config as Settings → Automation would leave it: deploy branches, three shipped plugins switched on, a
 // connection, and two custom plugins with instances. No connection a shipped plugin calls is set: the page sets those up.

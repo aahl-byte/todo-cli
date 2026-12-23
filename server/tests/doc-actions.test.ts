@@ -24,7 +24,7 @@ beforeEach(async () => {
   delete process.env.VERCEL;
   await w.apply("alice", item("I1"));
   jar.clear();
-  jar.set("todo_token", w.tokens.alice);
+  jar.set("todo_session", w.sessions.alice);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

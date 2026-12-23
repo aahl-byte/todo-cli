@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "project:add": "tsx scripts/project-add.ts",
+    "project:reviewers": "tsx scripts/project-reviewers.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "smoke": "node scripts/smoke.cjs",
     "user:jira": "tsx scripts/user-jira.ts",

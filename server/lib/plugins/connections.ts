@@ -126,7 +126,7 @@ export function blockedAddress(address: string): boolean {
   return false;
 }
 
-const systemLookup = async (host: string): Promise<Resolved[]> => dnsLookup(host, { all: true, verbatim: true });
+export const systemLookup = async (host: string): Promise<Resolved[]> => dnsLookup(host, { all: true, verbatim: true });
 
 /** A URL's host:port, the port its scheme implies when it names none. */
 export function hostPort(url: URL): string {

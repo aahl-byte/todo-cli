@@ -6,13 +6,13 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { applyOps, ProjectNotFound, type Op, type Result } from "@/lib/apply";
 import { describe, safeNext, type ActionState } from "@/lib/action-helpers";
-import { userForToken } from "@/lib/auth";
+import { endBrowserSession, SESSION_COOKIE, SESSION_DAYS, startBrowserSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { markRead } from "@/lib/inbox";
 import { TERMINAL } from "@/lib/model";
 import * as build from "@/lib/ops-builder";
 import { usualRepo } from "@/lib/repo-choices";
-import { COOKIE, requireUser } from "@/lib/session";
+import { requireUser } from "@/lib/session";
 import { repoChoices } from "@/lib/views";
 
 export type { ActionState };
@@ -69,20 +69,21 @@ export async function readAction(fd: FormData): Promise<void> {
 }
 
 export async function loginAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const token = str(fd, "token").trim();
-  const user = await userForToken(await db(), token);
-  if (!user || (str(fd, "handle").trim() && user.handle !== str(fd, "handle").trim())) {
+  const started = await startBrowserSession(await db(), str(fd, "handle").trim(), str(fd, "token").trim());
+  if (!started) {
     return { ok: false, message: "That handle and token don't match." };
   }
   // Secure only over HTTPS: a browser drops a Secure cookie sent over plain
   // http (a LAN or Tailscale host), which would make sign-in silently fail.
   const proto = (await headers()).get("x-forwarded-proto") ?? "http";
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: proto.split(",")[0].trim() === "https",
-                                         path: "/", maxAge: 60 * 60 * 24 * 90 });
+  (await cookies()).set(SESSION_COOKIE, started, { httpOnly: true, sameSite: "lax", secure: proto.split(",")[0].trim() === "https",
+                                         path: "/", maxAge: 60 * 60 * 24 * SESSION_DAYS });
   redirect(safeNext(str(fd, "next")));
 }
 
 export async function logoutAction(): Promise<void> {
-  (await cookies()).delete(COOKIE);
+  const jar = await cookies();
+  await endBrowserSession(await db(), jar.get(SESSION_COOKIE)?.value);
+  jar.delete(SESSION_COOKIE);
   redirect("/login");
 }

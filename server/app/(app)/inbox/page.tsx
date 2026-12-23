@@ -18,6 +18,8 @@ const KIND: Record<string, { icon: string; verb: string; tone: string }> = {
   answer: { icon: "↩", verb: "answered your question", tone: "cyan" },
   "ready-for-qa": { icon: "→", verb: "handed you QA", tone: "amber" },
   "request-changed": { icon: "✎", verb: "changed the request", tone: "amber" },
+  review: { icon: "☑", verb: "sent sections to review", tone: "amber" },
+  "review-question": { icon: "?", verb: "asked about your review note", tone: "amber" },
   deployed: { icon: "▲", verb: "deployed your request", tone: "ok" },
 };
 const SHOWN = 3;

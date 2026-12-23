@@ -405,6 +405,9 @@ class FakeServer:
                              "uid": item_uid, "item_uid": item_uid, "data": {"extra.jira_status": statuses}}, "jira-bridge")
                 return {"statuses": statuses}
 
+            def review(self, project, item_uid):
+                return {"sections": [], "everProposed": False, "reviewers": []}
+
             def git_facts(self, project, facts):
                 if server.git_facts_offline:
                     from todo.remote import RemoteError

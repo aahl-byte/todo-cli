@@ -187,6 +187,22 @@ class Remote:
         path = f"/api/projects/{urllib.parse.quote(project)}/jira/refresh"
         return self.request("POST", path, {"item_uid": item_uid}, TRANSFER_TIMEOUT)
 
+    def _reviews_path(self, project: str, rest: str = "") -> str:
+        return f"/api/projects/{urllib.parse.quote(project)}/reviews{rest}"
+
+    def review(self, project: str, item_uid: str) -> dict:
+        return self.request("GET", self._reviews_path(project, "?" + urllib.parse.urlencode({"item": item_uid})), timeout=TRANSFER_TIMEOUT)
+
+    def review_propose(self, project: str, item_uid: str, sections: list, by: dict) -> dict:
+        return self.request("POST", self._reviews_path(project), {"item_uid": item_uid, "sections": sections, "by": by}, TRANSFER_TIMEOUT)
+
+    def review_question(self, project: str, item_uid: str, section: str, note: int | None, question: str, by: dict) -> dict:
+        body = {"item_uid": item_uid, "section": section, "question": question, "by": by, **({"note": note} if note else {})}
+        return self.request("POST", self._reviews_path(project, "/question"), body, TRANSFER_TIMEOUT)
+
+    def review_withdraw(self, project: str, item_uid: str, section: str, by: dict) -> dict:
+        return self.request("POST", self._reviews_path(project, "/withdraw"), {"item_uid": item_uid, "section": section, "by": by}, TRANSFER_TIMEOUT)
+
     def git_facts(self, project: str, facts: list) -> dict:
         path = f"/api/projects/{urllib.parse.quote(project)}/git-facts"
         return self.request("POST", path, {"facts": facts})

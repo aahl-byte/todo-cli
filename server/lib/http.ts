@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { db, type Db } from "./db";
-import { bearer, userForToken, type User } from "./auth";
+import { userForRequest, type User } from "./auth";
 
 export function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status });
@@ -9,7 +9,7 @@ export function json(body: unknown, status = 200) {
 /** Resolve the caller, or a 401 response. */
 export async function authed(req: Request): Promise<{ d: Db; user: User } | Response> {
   const d = await db();
-  const user = await userForToken(d, bearer(req));
+  const user = await userForRequest(d, req);
   if (!user) return json({ error: "unauthorized" }, 401);
   return { d, user };
 }
