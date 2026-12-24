@@ -1,9 +1,10 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
-import { SESSION_COOKIE, userForSession, type BrowserUser } from "./auth";
+import { gateHandle, SESSION_COOKIE, userForSession, userFromGate, type BrowserUser } from "./auth";
 
 export async function currentUser(): Promise<BrowserUser | null> {
+  if (gateHandle()) return userFromGate(await db(), await headers());
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return userForSession(await db(), token);
 }

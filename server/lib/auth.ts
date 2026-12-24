@@ -59,12 +59,21 @@ export async function userForSession(db: Db, session: string | null | undefined)
   return row ? { handle: row.handle, name: row.name, session: `browser-${row.id}` } : null;
 }
 
+/** The handle everyone the sign-in gate lets through acts as. Set it only where every request comes through leaf-gate or this machine. */
+export const gateHandle = (): string | null => process.env.TODO_GATE_USER || null;
+
+export async function userFromGate(db: Db, headers: Headers): Promise<BrowserUser | null> {
+  if (!headers.get("x-leaf-gate-user")) return null;
+  const [row] = await db.query("select handle, name from users where handle = $1", [gateHandle()]);
+  return row ? { handle: row.handle, name: row.name, session: "leaf-gate" } : null;
+}
+
 export async function userForRequest(db: Db, req: Request): Promise<User | null> {
   const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
   if (bearer) return userForToken(db, bearer[1].trim());
   const isWrite = req.method !== "GET" && req.method !== "HEAD";
   if (isWrite && !sameOrigin(req)) return null;
-  return userForSession(db, sessionCookie(req));
+  return gateHandle() ? userFromGate(db, req.headers) : userForSession(db, sessionCookie(req));
 }
 
 function sessionCookie(req: Request): string | null {

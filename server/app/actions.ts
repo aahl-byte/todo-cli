@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { applyOps, ProjectNotFound, type Op, type Result } from "@/lib/apply";
 import { describe, safeNext, type ActionState } from "@/lib/action-helpers";
-import { endBrowserSession, SESSION_COOKIE, SESSION_DAYS, startBrowserSession } from "@/lib/auth";
+import { endBrowserSession, gateHandle, SESSION_COOKIE, SESSION_DAYS, startBrowserSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { markRead } from "@/lib/inbox";
 import { TERMINAL } from "@/lib/model";
@@ -69,6 +69,7 @@ export async function readAction(fd: FormData): Promise<void> {
 }
 
 export async function loginAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (gateHandle()) return { ok: false, message: "This server has no sign-in of its own. Open it through leaf-gate." };
   const started = await startBrowserSession(await db(), str(fd, "handle").trim(), str(fd, "token").trim());
   if (!started) {
     return { ok: false, message: "That handle and token don't match." };
