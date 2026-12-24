@@ -15,6 +15,7 @@ Design: `docs/plans/2026-10-02-team-store-design.md` and
    | variable | needed for |
    |---|---|
    | `DATABASE_URL` | everything (use the pooled URL on serverless hosts) |
+   | `TODO_GATE_USER` | optional; the handle whoever [leaf-gate](https://github.com/aahl-byte/leaf-gate) lets through acts as. With it set there is no login page or login token: the dashboard takes the gate's `X-Leaf-Gate-User` header as the sign-in. Set it only on a server that listens on loopback behind the gate, since anyone who reaches the port directly can send that header |
    | `CRON_SECRET` | the Jira retry cron (`/api/jira/flush`) |
    | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | the Jira bridge |
    | `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | image paste/drop in requests and comments |
